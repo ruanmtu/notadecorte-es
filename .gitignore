@@ -5,3 +5,4 @@ inc/config.php
 # Arquivos enviados pelo site ficam só na hospedagem
 uploads/
 capas/
+inc/config.local.php
