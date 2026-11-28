@@ -47,8 +47,8 @@ const RADAR_FAIXAS = [[40, 44], [45, 49], [50, 54], [55, 59], [60, 64], [65, 69]
 
 const RADAR_CFG_PADRAO = [
     'multiplicador'  => '1.7',
-    'arredondamento' => 'cima',    // cima | normal | baixo
-    'base_geral'     => 'total',   // total | ampla
+    'arredondamento' => 'normal',  // edital 13.4.2: decimal >= 0,5 sobe, < 0,5 desce (cima | normal | baixo)
+    'base_geral'     => 'total',   // edital 13.4 a: vagas ofertadas por código de opção (total | ampla)
     'abstencao'      => '25',
     'pct_aptos'      => '45',
     'vies_amostra'   => '2',
@@ -118,9 +118,25 @@ function radar_cfg(PDO $db): array
     $c = RADAR_CFG_PADRAO;
     try {
         foreach ($db->query('SELECT chave, valor FROM radar_config') as $l) $c[$l['chave']] = (string)$l['valor'];
+        // uma única vez: aplica o item 13 do Edital 014/2026 (arredondamento 13.4.2 e listagem geral 13.4 a)
+        if (($c['regras_edital'] ?? '') !== '13.4') {
+            radar_salvar_cfg($db, ['arredondamento' => 'normal', 'base_geral' => 'total', 'regras_edital' => '13.4']);
+            $db->prepare('INSERT INTO radar_log (usuario_id, acao, detalhe, criado_em) VALUES (NULL, ?, ?, ?)')
+               ->execute(['aplicou regras do edital', 'Item 13.4: limite = 1,7 × vagas do código de opção (geral) / reservadas (PPP, PcD); arredondamento 13.4.2 (0,5 sobe)', radar_agora()]);
+            $c['arredondamento'] = 'normal';
+            $c['base_geral'] = 'total';
+            $c['regras_edital'] = '13.4';
+        }
     } catch (Throwable $e) {
     }
     return $c;
+}
+
+function radar_salvar_cfg(PDO $db, array $valores): void
+{
+    $sqlite = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    $st = $db->prepare($sqlite ? 'INSERT OR REPLACE INTO radar_config (chave, valor) VALUES (?, ?)' : 'INSERT INTO radar_config (chave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)');
+    foreach ($valores as $k => $v) $st->execute([$k, (string)$v]);
 }
 
 function radar_disciplina_valida(string $d): bool
@@ -201,8 +217,8 @@ function radar_limite(array $disc, array $cfg, string $lista): ?int
     $x = round($x, 6); // evita 509.99999
     return (int)match ($cfg['arredondamento']) {
         'baixo' => floor($x),
-        'normal' => round($x),
-        default => ceil($x),
+        'cima' => ceil($x),
+        default => floor($x + 0.5), // edital 13.4.2
     };
 }
 
@@ -234,7 +250,9 @@ function radar_aptos(PDO $db, string $disc, string $lista): array
 
 /**
  * Posição do candidato entre os aptos: [inicial, final].
- * Empate em todos os critérios que conhecemos = posição compartilhada (idade e jurado não são coletados).
+ * Desempate do edital (13.5): a) idade >= 60, b) P2, c) Língua Portuguesa, d) Educação Brasileira,
+ * e) Indicadores Educacionais, f) jurado, g) maior idade. Idade e jurado não são coletados:
+ * empate em b–e vira posição compartilhada (intervalo), nunca ordem de cadastro.
  */
 function radar_posicao(array $aptos, array $eu): ?array
 {

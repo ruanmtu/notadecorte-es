@@ -8,7 +8,7 @@ ini_set('display_errors', '0');
 error_reporting(E_ALL);
 
 const RADAR_SITE_PRINCIPAL = 'https://esconcursos.com.br';
-const RADAR_VERSAO_CSS = '1';
+const RADAR_VERSAO_CSS = '2';
 
 if (is_file(__DIR__ . '/config.local.php')) require __DIR__ . '/config.local.php'; // só para testes
 require __DIR__ . '/conexao.php';

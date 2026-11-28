@@ -183,6 +183,27 @@ if ($eu && !$erros && !isset($_GET['editar'])):
     <div><dt>Limite da <?= $lista === 'geral' ? 'listagem geral' : 'listagem ' . e(RADAR_LISTAS_CURTO[$lista]) ?></dt><dd><?= $res['limite'] ? radar_num($res['limite']) . ' candidatos' : 'Aguardando vagas oficiais' ?></dd></div>
   </dl>
 
+  <?php
+  // edital 13.4: habilitado para a prova prática quem estiver dentro do limite em pelo menos uma listagem
+  $conv = [];
+  if ($p['apto'] && $eu['status'] === 'ativo') {
+      foreach ($listas as $l) {
+          $rl = $l === $lista ? $res : radar_resumo($db, $eu['disciplina'], $l, $cfg);
+          $po = $rl['limite'] ? radar_posicao($rl['aptos_lista'], $eu) : null;
+          if ($po) $conv[$l] = [$po, $rl['limite']];
+      }
+  }
+  if ($conv): $dentro = array_filter($conv, fn($c) => $c[0][1] <= $c[1]); ?>
+  <div class="rd-conv <?= $dentro ? 'rd-conv-ok' : '' ?>">
+    <p><strong>Convocação para a prova prática</strong> Pelo edital (item 13.4), basta ficar dentro do limite em pelo menos uma listagem. No ranking colaborativo de hoje:</p>
+    <ul>
+      <?php foreach ($conv as $l => [$po, $lim]): $ok = $po[1] <= $lim; ?>
+        <li class="<?= $ok ? 'rd-ok' : '' ?>"><?= e(RADAR_LISTAS[$l]) ?>: <b><?= e(radar_posicao_texto($po)) ?></b> de <?= radar_num($lim) ?> convocados · <?= $ok ? 'dentro do limite' : ($po[0] <= $lim ? 'no limite, depende do desempate' : 'fora do limite') ?></li>
+      <?php endforeach; ?>
+    </ul>
+  </div>
+  <?php endif; ?>
+
   <div class="rd-barra-caixa">
     <div class="rd-barra <?= $proj ? '' : 'rd-barra-neutra' ?>" role="img" aria-label="Sua nota <?= $p['total'] ?> numa escala de 0 a 80<?= $proj ? ', faixa projetada de ' . $proj['min'] . ' a ' . $proj['max'] : '' ?>">
       <span class="rd-zona rd-z-vermelho" style="left:0;width:<?= $pct(40) ?>"></span>
