@@ -179,7 +179,7 @@ if ($eu && !$erros && !isset($_GET['editar'])):
 
   <dl class="rd-info">
     <div><dt>Perfil mínimo</dt><dd class="<?= $p['apto'] ? 'rd-ok' : 'rd-erro' ?>"><?= $p['apto'] ? 'Atingido' : 'Não atingido' ?></dd></div>
-    <div><dt>Corte projetado</dt><dd><?= $proj ? $proj['min'] . '–' . $proj['max'] . ' pontos' : 'Dados insuficientes' ?></dd></div>
+    <div><dt>Corte projetado</dt><dd><?= e(radar_faixa_texto($proj)) ?><?php if ($proj && $proj['tipo'] === 'observada'): ?> <small class="rd-sub-info">corte observado</small><?php endif; ?></dd></div>
     <div><dt>Limite da <?= $lista === 'geral' ? 'listagem geral' : 'listagem ' . e(RADAR_LISTAS_CURTO[$lista]) ?></dt><dd><?= $res['limite'] ? radar_num($res['limite']) . ' candidatos' : 'Aguardando vagas oficiais' ?></dd></div>
   </dl>
 
@@ -218,7 +218,7 @@ if ($eu && !$erros && !isset($_GET['editar'])):
     </div>
     <div class="rd-escala" aria-hidden="true">
       <span style="left:0">0</span><span style="left:<?= $pct(40) ?>">40</span>
-      <?php if ($proj): ?><span class="rd-escala-faixa" style="left:<?= $pct(($proj['min'] + $proj['max']) / 2) ?>"><?= $proj['min'] ?>–<?= $proj['max'] ?></span><?php endif; ?>
+      <?php if ($proj): ?><span class="rd-escala-faixa" style="left:<?= $pct(($proj['min'] + $proj['max']) / 2) ?>"><?= e(radar_faixa_texto($proj, false)) ?></span><?php endif; ?>
       <span style="left:100%">80</span>
     </div>
     <?php if ($proj): ?>

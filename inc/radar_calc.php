@@ -67,10 +67,8 @@ const RADAR_CFG_PADRAO = [
     'multiplicador'  => '1.7',
     'arredondamento' => 'normal',  // edital 13.4.2: decimal >= 0,5 sobe, < 0,5 desce (cima | normal | baixo)
     'base_geral'     => 'total',   // edital 13.4 a: vagas ofertadas por código de opção (total | ampla)
-    'abstencao'      => '25',
-    'pct_aptos'      => '45',
-    'vies_amostra'   => '2',
-    'amostra_minima' => '30',
+    'amostra_minima'     => '30',  // aptos cadastrados para começar a estimar
+    'divisor_estimativa' => '4',   // aptos informados ÷ 4 = posição usada na estimativa
     'publicar'       => '1',
     'gabarito_ref'   => 'preliminar',
 ];
@@ -319,44 +317,30 @@ function radar_quantil(array $totais, float $q): float
 }
 
 /**
- * Projeção da nota de corte em três cenários (baixo, intermediário, alto).
- * Usa: inscritos, abstenção estimada, % de aptos estimado, limite de convocação,
- * a distribuição das notas cadastradas e um desconto pelo viés de quem se cadastra.
- * Devolve null quando não há dados suficientes.
+ * Estimativa da nota de corte (regra do professor):
+ *  - menos de "amostra_minima" aptos cadastrados (padrão 30): dados insuficientes;
+ *  - de 30 aptos até o limite de convocação: estimativa pela parte de cima do ranking.
+ *    Total de aptos informados ÷ 4 (divisor ajustável): a nota de quem está nessa posição.
+ *    A faixa vai da nota nessa posição até a nota na posição do total ÷ 5;
+ *  - quando os aptos cadastrados chegam ao limite (ex.: 221 em Biologia): para de dividir e usa
+ *    a nota do candidato que ocupa a posição-limite (corte observado).
+ * $totais em ordem decrescente. Devolve null quando não há dados suficientes.
  */
 function radar_projecao(array $totais, ?int $limite, ?int $inscritos, array $cfg, float $ajuste = 0): ?array
 {
     $n = count($totais);
-    if (!$limite || !$inscritos || $n < max(1, (int)$cfg['amostra_minima'])) return null;
-    $abst = (float)$cfg['abstencao'];
-    $pct = (float)$cfg['pct_aptos'];
-    $vies = (float)$cfg['vies_amostra'];
-    $cenarios = [
-        'baixo' => [$abst + 10, $pct - 10, $vies * 1.5],
-        'medio' => [$abst, $pct, $vies],
-        'alto'  => [$abst - 10, $pct + 10, $vies * 0.5],
-    ];
-    $sd = radar_desvio($totais);
-    $res = [];
-    foreach ($cenarios as $nome => [$ab, $pa, $vi]) {
-        $ab = max(0, min(90, $ab));
-        $pa = max(5, min(100, $pa));
-        $aptosEst = $inscritos * (1 - $ab / 100) * ($pa / 100);
-        if ($aptosEst <= $limite) {
-            $corte = 40.0; // cabem todos os aptos: o corte é o próprio perfil mínimo
-        } else {
-            $q = $limite / $aptosEst;
-            // a amostra cadastrada é só uma parte dos aptos: ela representa a distribuição
-            $corte = radar_quantil($totais, $q) - $vi;
-            // amostra pequena: puxa um pouco para a média (incerteza maior)
-            if ($n < 100) $corte -= ($sd * 0.15) * (1 - $n / 100);
-        }
-        $res[$nome] = max(40.0, min(80.0, $corte + $ajuste));
+    if (!$limite || $n < max(1, (int)$cfg['amostra_minima'])) return null;
+    $lim = fn($v) => (int)round(max(40, min(80, $v + $ajuste)));
+    if ($n >= $limite) {
+        $obs = $lim($totais[$limite - 1]);
+        return ['min' => $obs, 'max' => $obs, 'tipo' => 'observada', 'posicao' => $limite, 'cenarios' => ['observada' => $obs]];
     }
-    $min = (int)floor(min($res));
-    $max = (int)ceil(max($res));
-    if ($max - $min < 2) $max = min(80, $min + 2);
-    return ['min' => $min, 'max' => $max, 'cenarios' => $res];
+    $div = max(1.5, (float)str_replace(',', '.', $cfg['divisor_estimativa'] ?? '4'));
+    $posBaixa = max(1, (int)ceil($n / $div));        // ex.: 120 aptos ÷ 4 = 30º
+    $posAlta = max(1, (int)ceil($n / ($div + 1)));   // ex.: 120 aptos ÷ 5 = 24º
+    $baixa = $lim($totais[$posBaixa - 1]);
+    $alta = $lim($totais[$posAlta - 1]);
+    return ['min' => min($baixa, $alta), 'max' => max($baixa, $alta), 'tipo' => 'estimada', 'posicao' => $posBaixa, 'cenarios' => ['baixo' => $baixa, 'alto' => $alta]];
 }
 
 function radar_desvio(array $v): float
@@ -371,6 +355,7 @@ function radar_desvio(array $v): float
 
 function radar_observada(array $totais, ?int $limite): ?int
 {
+    // nota de quem ocupa a posição-limite quando já há aptos suficientes
     if (!$limite || count($totais) < $limite) return null;
     return (int)$totais[$limite - 1];
 }
@@ -442,4 +427,12 @@ function radar_data(?string $d): string
     if (!$d) return '—';
     $t = strtotime($d);
     return $t ? date('d/m/Y \à\s H:i', $t) : '—';
+}
+
+/** "56–61 pontos", ou "58 pontos" quando já é o corte observado. */
+function radar_faixa_texto(?array $proj, bool $pontos = true): string
+{
+    if (!$proj) return 'Dados insuficientes';
+    $t = $proj['min'] === $proj['max'] ? (string)$proj['min'] : $proj['min'] . '–' . $proj['max'];
+    return $t . ($pontos ? ' pontos' : '');
 }
