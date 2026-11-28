@@ -1,0 +1,7 @@
+# Senhas e dados do servidor: nunca vão para o GitHub
+config.php
+inc/config.php
+.env
+# Arquivos enviados pelo site ficam só na hospedagem
+uploads/
+capas/

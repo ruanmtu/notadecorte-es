@@ -1,0 +1,20 @@
+# Só LISTA as pastas do FTP (não envia, não altera e não apaga nada). Usado para diagnóstico.
+name: Verificar pastas do FTP
+on:
+  workflow_dispatch:
+jobs:
+  listar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Listar pastas (somente leitura)
+        env:
+          SERVIDOR: ${{ secrets.FTP_SERVIDOR }}
+          USUARIO: ${{ secrets.FTP_USUARIO }}
+          SENHA: ${{ secrets.FTP_SENHA }}
+        run: |
+          SERVIDOR="${SERVIDOR#ftp://}"; SERVIDOR="${SERVIDOR%/}"
+          printf 'machine %s login %s password %s\n' "$SERVIDOR" "$USUARIO" "$SENHA" > "$RUNNER_TEMP/netrc"; chmod 600 "$RUNNER_TEMP/netrc"
+          for p in "" "public_html/" ; do
+            echo "===== /$p"; curl -sS --netrc-file "$RUNNER_TEMP/netrc" -l "ftp://$SERVIDOR/$p" 2>&1 | head -60
+          done
+          rm -f "$RUNNER_TEMP/netrc"

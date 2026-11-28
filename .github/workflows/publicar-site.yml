@@ -1,0 +1,99 @@
+# Publica o site na Hostinger quando algo novo chega na branch main.
+#
+# Regras de segurança (o site está em uso por alunos reais):
+#   - Este processo SÓ ENVIA arquivos (cria ou substitui). Ele NUNCA apaga nada no servidor:
+#     não existe nenhum comando de apagar aqui, nem mesmo quando um arquivo sai do repositório.
+#   - Nunca envia nada para uploads/ e capas/ (arquivos enviados pelo site),
+#     nem config.php / inc/config.php (senhas) nem instalar.php.
+#   - Em cada atualização vão só os arquivos que mudaram naquele envio.
+#   - Se algum arquivo PHP tiver erro, nada é enviado.
+name: Publicar no site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tudo:
+        description: "Enviar todos os arquivos de código (use na primeira vez)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: publicar-site
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir se o acesso FTP foi cadastrado
+        id: conf
+        env:
+          SERVIDOR: ${{ secrets.FTP_SERVIDOR }}
+        run: |
+          if [ -z "$SERVIDOR" ]; then
+            echo "pronto=nao" >> "$GITHUB_OUTPUT"
+            echo "::warning::Nada foi enviado ao site: cadastre FTP_SERVIDOR, FTP_USUARIO e FTP_SENHA em Settings > Secrets and variables > Actions."
+          else
+            echo "pronto=sim" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Baixar o código
+        if: steps.conf.outputs.pronto == 'sim'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Conferir erros de PHP antes de publicar
+        if: steps.conf.outputs.pronto == 'sim'
+        run: |
+          erros=0
+          while IFS= read -r -d '' f; do
+            php -l "$f" > /dev/null || erros=1
+          done < <(find . -name '*.php' -not -path './.git/*' -print0)
+          if [ "$erros" = 1 ]; then echo "::error::Há erro de PHP. Nada foi enviado ao site."; exit 1; fi
+
+      - name: Montar a lista de arquivos para enviar
+        if: steps.conf.outputs.pronto == 'sim'
+        env:
+          ANTES: ${{ github.event.before }}
+          TUDO: ${{ github.event_name == 'workflow_dispatch' && inputs.tudo }}
+        run: |
+          if [ "$TUDO" = "true" ] || [ -z "$ANTES" ] || ! git cat-file -e "$ANTES^{commit}" 2>/dev/null; then
+            git ls-files > lista.txt
+          else
+            # só arquivos novos ou alterados; arquivos removidos do repositório são IGNORADOS (nada é apagado no site)
+            git diff --name-only --diff-filter=ACMRT "$ANTES" "$GITHUB_SHA" > lista.txt
+          fi
+          grep -Ev '^(capas/|uploads/|\.github/|config\.php$|inc/config\.php$|instalar\.php$|README\.md$|\.gitignore$)|\.sql$|(^|/)\.gitkeep$|(^|/)\.env$' lista.txt > enviar.txt || true
+          echo "Arquivos que serão enviados (substituídos ou criados):"
+          cat enviar.txt
+          echo "Total: $(wc -l < enviar.txt)"
+
+      - name: Enviar para a Hostinger (só envia, nunca apaga)
+        if: steps.conf.outputs.pronto == 'sim'
+        env:
+          SERVIDOR: ${{ secrets.FTP_SERVIDOR }}
+          USUARIO: ${{ secrets.FTP_USUARIO }}
+          SENHA: ${{ secrets.FTP_SENHA }}
+          PASTA: ${{ secrets.FTP_PASTA }}
+        run: |
+          SERVIDOR="${SERVIDOR#ftp://}"; SERVIDOR="${SERVIDOR%/}"
+          # a conta FTP da Hostinger já abre dentro do site (public_html): por padrão envia direto ali
+          PASTA="${PASTA#/}"; PASTA="${PASTA#./}"
+          if [ -n "$PASTA" ]; then case "$PASTA" in */) ;; *) PASTA="$PASTA/";; esac; fi
+          printf 'machine %s login %s password %s\n' "$SERVIDOR" "$USUARIO" "$SENHA" > "$RUNNER_TEMP/netrc"
+          chmod 600 "$RUNNER_TEMP/netrc"
+          falhas=0
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            if curl -sS --fail --retry 3 --retry-delay 3 --ftp-create-dirs --netrc-file "$RUNNER_TEMP/netrc" \
+                 -T "$f" "ftp://$SERVIDOR/$PASTA$f"; then
+              echo "enviado: $f"
+            else
+              echo "::error::Falhou ao enviar $f"; falhas=1
+            fi
+          done < enviar.txt
+          rm -f "$RUNNER_TEMP/netrc"
+          [ "$falhas" = 0 ] || exit 1
