@@ -35,6 +35,24 @@ const RADAR_MATERIAS = [
     'ce' => ['Conhecimentos Específicos', 50, 20],
 ];
 
+/** Vagas imediatas do Edital 014/2026: disciplina => [ampla, PPP, PcD]. Conferidas com os limites × 1,7. */
+const RADAR_VAGAS_EDITAL = [
+    'Arte-Educação'                               => [65, 17, 4],
+    'Atendimento Educacional Especializado — AEE' => [130, 35, 9],
+    'Biologia'                                    => [97, 26, 7],
+    'Educação Física'                             => [142, 38, 10],
+    'Filosofia'                                   => [60, 16, 4],
+    'Física'                                      => [99, 26, 7],
+    'Geografia'                                   => [70, 19, 5],
+    'História'                                    => [73, 20, 5],
+    'Língua Espanhola'                            => [72, 19, 5],
+    'Língua Inglesa'                              => [75, 20, 5],
+    'Língua Portuguesa'                           => [225, 60, 15],
+    'Matemática'                                  => [225, 60, 15],
+    'Química'                                     => [105, 28, 7],
+    'Sociologia'                                  => [60, 16, 4],
+];
+
 const RADAR_LISTAS = [
     'geral' => 'Listagem geral',
     'ppp'   => 'Pessoas pretas ou pardas',
@@ -126,6 +144,16 @@ function radar_cfg(PDO $db): array
             $c['arredondamento'] = 'normal';
             $c['base_geral'] = 'total';
             $c['regras_edital'] = '13.4';
+        }
+        // uma única vez: vagas imediatas do Edital 014/2026 (só preenche disciplina ainda sem vagas)
+        if (($c['vagas_edital'] ?? '') !== '1') {
+            $st = $db->prepare('UPDATE radar_disciplinas SET vagas_ampla = ?, vagas_ppp = ?, vagas_pcd = ?, atualizado_em = ?
+                WHERE disciplina = ? AND vagas_ampla IS NULL AND vagas_ppp IS NULL AND vagas_pcd IS NULL');
+            foreach (RADAR_VAGAS_EDITAL as $d => [$a, $p, $pd]) $st->execute([$a, $p, $pd, radar_agora(), $d]);
+            radar_salvar_cfg($db, ['vagas_edital' => '1']);
+            $db->prepare('INSERT INTO radar_log (usuario_id, acao, detalhe, criado_em) VALUES (NULL, ?, ?, ?)')
+               ->execute(['cadastrou vagas do edital', '2.000 vagas imediatas (1.498 ampla, 400 PPP, 102 PcD) nas 14 disciplinas', radar_agora()]);
+            $c['vagas_edital'] = '1';
         }
     } catch (Throwable $e) {
     }
