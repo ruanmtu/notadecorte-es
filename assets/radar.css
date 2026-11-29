@@ -233,3 +233,5 @@ input:focus,select:focus{border-color:var(--azul);outline:none;box-shadow:0 0 0 
 .rd-conv b{color:var(--marinho)}
 .rd-conv-ok{background:var(--verde-claro)}
 .rd-sub-info{font-family:var(--texto);font-size:12.5px;font-weight:600;color:var(--suave)}
+.rd-janela{display:block;font-family:var(--texto);font-size:13px;font-weight:600;color:var(--suave);margin-top:2px}
+.rd-central{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;border-radius:2px;background:#8A6400}

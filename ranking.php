@@ -54,13 +54,13 @@ radar_capa('Radar da nota de corte', 'Acompanhe o desempenho dos candidatos e as
       <div><dt>Inscritos no concurso</dt><dd><?= $r['inscritos'] ? radar_num($r['inscritos']) : 'Aguardando dado oficial' ?></dd></div>
       <div><dt>Vagas imediatas</dt><dd><?= $r['vagas'] ? radar_num($r['vagas']) : 'Aguardando dado oficial' ?></dd></div>
       <div><dt>Limite de convocação utilizado</dt><dd><?= $r['limite'] ? radar_num($r['limite']) : '—' ?></dd></div>
-      <div><dt>Nota de corte observada</dt><dd><?= $r['observada'] !== null ? $r['observada'] . ' pontos' : 'Indisponível' ?></dd></div>
-      <div><dt>Faixa de corte projetada</dt><dd class="rd-destaque"><?= e(radar_faixa_texto($r['projecao'])) ?></dd></div>
+      <div><dt>Aptos que faltam para o limite</dt><dd><?= !$r['limite'] ? '—' : ($r['aptos'] >= $r['limite'] ? 'Limite completo' : radar_num($r['limite'] - $r['aptos'])) ?></dd></div>
+      <div><dt>Nota de corte <?= $r['projecao'] && $r['projecao']['tipo'] === 'observada' ? 'observada' : 'estimada' ?></dt><dd class="rd-destaque"><?= e(radar_faixa_texto($r['projecao'])) ?><?php if ($r['projecao'] && $r['projecao']['tipo'] === 'estimada'): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($r['projecao'])) ?></small><?php endif; ?></dd></div>
       <div><dt>Última atualização</dt><dd><?= e(radar_data($r['atualizado'])) ?></dd></div>
     </dl>
     <?php $min = (int)$cfg['amostra_minima']; $pj = $r['projecao']; if ($r['limite']): ?>
       <p class="rd-nota"><?php if ($r['aptos'] < $min): ?>A estimativa da nota de corte começa quando houver <?= $min ?> candidatos aptos cadastrados nesta listagem (faltam <?= $min - $r['aptos'] ?>).
-      <?php elseif ($pj && $pj['tipo'] === 'estimada'): ?>Estimativa feita com os <?= radar_num($r['aptos']) ?> aptos cadastrados. Quando chegar a <?= radar_num($r['limite']) ?> aptos, passa a valer a nota de quem está na posição <?= radar_num($r['limite']) ?>º.
+      <?php elseif ($pj && $pj['tipo'] === 'estimada'): ?>Estimativa com os <?= radar_num($r['aptos']) ?> aptos cadastrados: a nota central é a do <?= radar_num($pj['posicao']) ?>º colocado (aptos ÷ 4). A faixa fica mais estreita conforme mais aptos se cadastram. Ao chegar a <?= radar_num($r['limite']) ?> aptos, vale a nota de quem está na posição <?= radar_num($r['limite']) ?>º.
       <?php elseif ($pj): ?>Já há <?= radar_num($r['aptos']) ?> aptos cadastrados: a nota de corte é a de quem ocupa a posição <?= radar_num($r['limite']) ?>º.<?php endif; ?></p>
     <?php endif; ?>
   </section>

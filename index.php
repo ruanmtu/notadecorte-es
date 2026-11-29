@@ -179,7 +179,7 @@ if ($eu && !$erros && !isset($_GET['editar'])):
 
   <dl class="rd-info">
     <div><dt>Perfil mínimo</dt><dd class="<?= $p['apto'] ? 'rd-ok' : 'rd-erro' ?>"><?= $p['apto'] ? 'Atingido' : 'Não atingido' ?></dd></div>
-    <div><dt>Corte projetado</dt><dd><?= e(radar_faixa_texto($proj)) ?><?php if ($proj && $proj['tipo'] === 'observada'): ?> <small class="rd-sub-info">corte observado</small><?php endif; ?></dd></div>
+    <div><dt>Nota de corte <?= $proj ? ($proj['tipo'] === 'observada' ? 'observada' : 'estimada') : '' ?></dt><dd><?= e(radar_faixa_texto($proj)) ?><?php if ($proj && $proj['tipo'] === 'estimada'): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($proj)) ?></small><?php endif; ?></dd></div>
     <div><dt>Limite da <?= $lista === 'geral' ? 'listagem geral' : 'listagem ' . e(RADAR_LISTAS_CURTO[$lista]) ?></dt><dd><?= $res['limite'] ? radar_num($res['limite']) . ' candidatos' : 'Aguardando vagas oficiais' ?></dd></div>
   </dl>
 
@@ -205,11 +205,12 @@ if ($eu && !$erros && !isset($_GET['editar'])):
   <?php endif; ?>
 
   <div class="rd-barra-caixa">
-    <div class="rd-barra <?= $proj ? '' : 'rd-barra-neutra' ?>" role="img" aria-label="Sua nota <?= $p['total'] ?> numa escala de 0 a 80<?= $proj ? ', faixa projetada de ' . $proj['min'] . ' a ' . $proj['max'] : '' ?>">
+    <div class="rd-barra <?= $proj ? '' : 'rd-barra-neutra' ?>" role="img" aria-label="Sua nota <?= $p['total'] ?> numa escala de 0 a 80<?= $proj ? ', nota de corte ' . radar_pts($proj['central']) . ($proj['tipo'] === 'estimada' ? ', faixa de ' . radar_janela_texto($proj) : '') : '' ?>">
       <span class="rd-zona rd-z-vermelho" style="left:0;width:<?= $pct(40) ?>"></span>
       <?php if ($proj): ?>
         <span class="rd-zona rd-z-amarelo" style="left:<?= $pct(40) ?>;width:<?= $pct(max(0, $proj['min'] - 40)) ?>"></span>
-        <span class="rd-zona rd-z-faixa" style="left:<?= $pct($proj['min']) ?>;width:<?= $pct($proj['max'] - $proj['min']) ?>"></span>
+        <?php $j0 = min($proj['min'], $proj['central'] - 0.4); $j1 = max($proj['max'], $proj['central'] + 0.4); ?><span class="rd-zona rd-z-faixa" style="left:<?= $pct($j0) ?>;width:<?= $pct($j1 - $j0) ?>"></span>
+        <span class="rd-central" style="left:<?= $pct($proj['central']) ?>"></span>
         <span class="rd-zona rd-z-verde" style="left:<?= $pct($proj['max']) ?>;width:<?= $pct(80 - $proj['max']) ?>"></span>
       <?php else: ?>
         <span class="rd-zona rd-z-neutro" style="left:<?= $pct(40) ?>;width:<?= $pct(40) ?>"></span>
@@ -218,12 +219,12 @@ if ($eu && !$erros && !isset($_GET['editar'])):
     </div>
     <div class="rd-escala" aria-hidden="true">
       <span style="left:0">0</span><span style="left:<?= $pct(40) ?>">40</span>
-      <?php if ($proj): ?><span class="rd-escala-faixa" style="left:<?= $pct(($proj['min'] + $proj['max']) / 2) ?>"><?= e(radar_faixa_texto($proj, false)) ?></span><?php endif; ?>
+      <?php if ($proj): ?><span class="rd-escala-faixa" style="left:<?= $pct($proj['central']) ?>"><?= e(radar_faixa_texto($proj, false)) ?></span><?php endif; ?>
       <span style="left:100%">80</span>
     </div>
     <?php if ($proj): ?>
     <ul class="rd-legenda">
-      <li><i class="rd-z-vermelho"></i>Abaixo de 40</li><li><i class="rd-z-amarelo"></i>Abaixo da faixa</li><li><i class="rd-z-faixa"></i>Faixa projetada</li><li><i class="rd-z-verde"></i>Acima da faixa</li>
+      <li><i class="rd-z-vermelho"></i>Abaixo de 40</li><li><i class="rd-z-amarelo"></i>Abaixo da faixa</li><li><i class="rd-z-faixa"></i>Faixa da nota de corte</li><li><i class="rd-z-verde"></i>Acima da faixa</li>
     </ul>
     <?php endif; ?>
   </div>

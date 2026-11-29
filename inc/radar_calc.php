@@ -67,8 +67,7 @@ const RADAR_CFG_PADRAO = [
     'multiplicador'  => '1.7',
     'arredondamento' => 'normal',  // edital 13.4.2: decimal >= 0,5 sobe, < 0,5 desce (cima | normal | baixo)
     'base_geral'     => 'total',   // edital 13.4 a: vagas ofertadas por código de opção (total | ampla)
-    'amostra_minima'     => '30',  // aptos cadastrados para começar a estimar
-    'divisor_estimativa' => '4',   // aptos informados ÷ 4 = posição usada na estimativa
+    'amostra_minima' => '30',      // aptos cadastrados para começar a estimar
     'publicar'       => '1',
     'gabarito_ref'   => 'preliminar',
 ];
@@ -317,30 +316,61 @@ function radar_quantil(array $totais, float $q): float
 }
 
 /**
- * Estimativa da nota de corte (regra do professor):
- *  - menos de "amostra_minima" aptos cadastrados (padrão 30): dados insuficientes;
- *  - de 30 aptos até o limite de convocação: estimativa pela parte de cima do ranking.
- *    Total de aptos informados ÷ 4 (divisor ajustável): a nota de quem está nessa posição.
- *    A faixa vai da nota nessa posição até a nota na posição do total ÷ 5;
- *  - quando os aptos cadastrados chegam ao limite (ex.: 221 em Biologia): para de dividir e usa
- *    a nota do candidato que ocupa a posição-limite (corte observado).
+ * Convergência progressiva: quanto mais aptos cadastrados, mais estreita a faixa.
+ * [a partir de N aptos => [divisor da nota mínima, divisor da nota central, divisor da nota máxima]]
+ * A nota é a do candidato na posição (aptos ÷ divisor) do ranking dos aptos.
+ */
+const RADAR_CONVERGENCIA = [
+    800 => [3.90, 4, 4.10],
+    600 => [3.85, 4, 4.15],
+    400 => [3.75, 4, 4.25],
+    200 => [3.65, 4, 4.35],
+    100 => [3.50, 4, 4.50],
+    50  => [3.25, 4, 4.75],
+    30  => [3.00, 4, 5.00],
+];
+
+/** Nota na posição fracionária $pos (1 = primeiro) do ranking em ordem decrescente, interpolando vizinhos. */
+function radar_nota_posicao(array $totais, float $pos): float
+{
+    $n = count($totais);
+    $pos = max(1.0, min((float)$n, $pos));
+    $i = (int)floor($pos);
+    $f = $pos - $i;
+    $a = (float)$totais[$i - 1];
+    $b = (float)$totais[min($n, $i + 1) - 1];
+    return $a + ($b - $a) * $f;
+}
+
+/**
+ * Nota de corte, por disciplina e listagem:
+ *  - menos de 30 aptos cadastrados: dados insuficientes;
+ *  - de 30 até o limite de convocação: ESTIMADA por convergência progressiva
+ *    (nota central = posição aptos ÷ 4; mínima e máxima pelos divisores da tabela);
+ *  - aptos cadastrados chegaram ao limite (ex.: 221 em Biologia): OBSERVADA = nota de quem
+ *    ocupa a posição-limite (sem divisão).
  * $totais em ordem decrescente. Devolve null quando não há dados suficientes.
  */
 function radar_projecao(array $totais, ?int $limite, ?int $inscritos, array $cfg, float $ajuste = 0): ?array
 {
     $n = count($totais);
     if (!$limite || $n < max(1, (int)$cfg['amostra_minima'])) return null;
-    $lim = fn($v) => (int)round(max(40, min(80, $v + $ajuste)));
+    $lim = fn($v) => round(max(40, min(80, $v + $ajuste)), 2);
     if ($n >= $limite) {
         $obs = $lim($totais[$limite - 1]);
-        return ['min' => $obs, 'max' => $obs, 'tipo' => 'observada', 'posicao' => $limite, 'cenarios' => ['observada' => $obs]];
+        return ['min' => $obs, 'max' => $obs, 'central' => $obs, 'tipo' => 'observada', 'posicao' => $limite, 'cenarios' => ['observada' => $obs]];
     }
-    $div = max(1.5, (float)str_replace(',', '.', $cfg['divisor_estimativa'] ?? '4'));
-    $posBaixa = max(1, (int)ceil($n / $div));        // ex.: 120 aptos ÷ 4 = 30º
-    $posAlta = max(1, (int)ceil($n / ($div + 1)));   // ex.: 120 aptos ÷ 5 = 24º
-    $baixa = $lim($totais[$posBaixa - 1]);
-    $alta = $lim($totais[$posAlta - 1]);
-    return ['min' => min($baixa, $alta), 'max' => max($baixa, $alta), 'tipo' => 'estimada', 'posicao' => $posBaixa, 'cenarios' => ['baixo' => $baixa, 'alto' => $alta]];
+    $div = RADAR_CONVERGENCIA[30];
+    foreach (RADAR_CONVERGENCIA as $desde => $d) {
+        if ($n >= $desde) { $div = $d; break; }
+    }
+    [$dMin, $dCen, $dMax] = $div;
+    // divisor menor = posição mais funda no ranking = nota mais baixa
+    $minima = $lim(radar_nota_posicao($totais, $n / $dMin));
+    $central = $lim(radar_nota_posicao($totais, $n / $dCen));
+    $maxima = $lim(radar_nota_posicao($totais, $n / $dMax));
+    return ['min' => min($minima, $central), 'max' => max($maxima, $central), 'central' => $central, 'tipo' => 'estimada',
+            'posicao' => (int)round($n / $dCen), 'divisores' => $div, 'cenarios' => ['minima' => $minima, 'central' => $central, 'maxima' => $maxima]];
 }
 
 function radar_desvio(array $v): float
@@ -429,10 +459,22 @@ function radar_data(?string $d): string
     return $t ? date('d/m/Y \à\s H:i', $t) : '—';
 }
 
-/** "56–61 pontos", ou "58 pontos" quando já é o corte observado. */
+/** Número com 2 casas: 76,00. */
+function radar_pts(float $v): string
+{
+    return number_format($v, 2, ',', '.');
+}
+
+/** "76,00 pontos" (central) — ou a nota observada. */
 function radar_faixa_texto(?array $proj, bool $pontos = true): string
 {
     if (!$proj) return 'Dados insuficientes';
-    $t = $proj['min'] === $proj['max'] ? (string)$proj['min'] : $proj['min'] . '–' . $proj['max'];
-    return $t . ($pontos ? ' pontos' : '');
+    return radar_pts($proj['central'] ?? $proj['min']) . ($pontos ? ' pontos' : '');
+}
+
+/** "75,50 a 76,50" */
+function radar_janela_texto(?array $proj): string
+{
+    if (!$proj || $proj['tipo'] !== 'estimada') return '';
+    return radar_pts($proj['min']) . ' a ' . radar_pts($proj['max']);
 }
