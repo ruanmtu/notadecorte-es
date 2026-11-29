@@ -46,7 +46,7 @@ radar_capa('Radar da nota de corte', 'Acompanhe o desempenho dos candidatos e as
     <div class="rd-numeros">
       <div class="rd-num rd-num-forte"><span class="rd-num-rot">Participantes cadastrados</span><strong><?= radar_num($r['participantes']) ?></strong></div>
       <div class="rd-num rd-num-forte"><span class="rd-num-rot">Participantes com perfil</span><strong><?= radar_num($r['aptos']) ?></strong></div>
-      <div class="rd-num"><span class="rd-num-rot">Média dos aptos</span><strong><?= radar_num($r['media'], 1) ?></strong></div>
+      <div class="rd-num"><span class="rd-num-rot">Média dos aptos</span><strong><?= radar_num($r['media'] !== null ? round($r['media']) : null) ?></strong></div>
       <div class="rd-num"><span class="rd-num-rot">Maior nota cadastrada</span><strong><?= radar_num($r['maior']) ?></strong></div>
     </div>
 
@@ -54,8 +54,7 @@ radar_capa('Radar da nota de corte', 'Acompanhe o desempenho dos candidatos e as
       <div><dt>Inscritos no concurso</dt><dd><?= $r['inscritos'] ? radar_num($r['inscritos']) : 'Aguardando dado oficial' ?></dd></div>
       <div><dt>Vagas imediatas</dt><dd><?= $r['vagas'] ? radar_num($r['vagas']) : 'Aguardando dado oficial' ?></dd></div>
       <div><dt>Limite de convocação utilizado</dt><dd><?= $r['limite'] ? radar_num($r['limite']) : '—' ?></dd></div>
-      <div><dt>Posição de referência</dt><dd><?= $r['projecao'] ? radar_num($r['projecao']['pos_ref']) . 'º dos aptos cadastrados' : '—' ?></dd></div>
-      <div><dt>Nota de corte estimada</dt><dd class="rd-destaque"><?= $r['projecao'] ? e(radar_pts($r['projecao']['central'])) . ' pontos' : 'Aguardando dados' ?><?php if ($r['projecao']): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($r['projecao'])) ?></small><?php endif; ?></dd></div>
+      <div class="rd-span2"><dt>Nota de corte estimada</dt><dd class="rd-destaque"><?= $r['projecao'] ? e(radar_faixa_texto($r['projecao'])) : 'Aguardando dados' ?><?php if ($r['projecao']): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($r['projecao'])) ?></small><?php endif; ?></dd></div>
       <div><dt>Última atualização</dt><dd><?= e(radar_data($r['atualizado'])) ?></dd></div>
     </dl>
     <?php $pj = $r['projecao']; ?>
@@ -64,13 +63,7 @@ radar_capa('Radar da nota de corte', 'Acompanhe o desempenho dos candidatos e as
       <?php if ($r['motivo'] === 'amostra'): ?><p class="rd-nota" style="margin-top:8px">Faltam <?= max(0, (int)$cfg['amostra_minima'] - $r['aptos']) ?> candidatos aptos nesta listagem.</p><?php endif; ?>
     <?php else: ?>
       <?= radar_barra_convergencia($pj, $r['aptos'], $r['limite']) ?>
-      <p class="rd-dados">
-        <span>Habilitados estimados: <b><?= radar_num($pj['h'][1]) ?></b> (de <?= radar_num($pj['h'][0]) ?> a <?= radar_num($pj['h'][2]) ?>)</span>
-        <span>Proporção de convocação: <b><?= radar_num($pj['proporcao'], 1) ?>%</b></span>
-        <span>Cobertura estimada do Radar: <b><?= radar_num($pj['cobertura'], 1) ?>%</b> dos habilitados</span>
-      </p>
     <?php endif; ?>
-    <?= radar_aviso_projecao() ?>
   </section>
 
   <section class="rd-bloco" aria-labelledby="t-dist">
@@ -78,7 +71,7 @@ radar_capa('Radar da nota de corte', 'Acompanhe o desempenho dos candidatos e as
     <?php if ($r['aptos'] === 0): ?>
       <p class="rd-vazio">Ainda não há candidatos aptos cadastrados nesta listagem. <a href="index.php">Informe seus acertos</a> e ajude a montar o ranking.</p>
     <?php else: ?>
-    <div class="rd-grafico" role="img" aria-label="Candidatos aptos por faixa de pontuação: <?= e(implode('; ', array_map(fn($k, $n) => "$k pontos: $n", array_keys($r['faixas']), $r['faixas']))) ?>">
+    <div class="rd-grafico" role="img" aria-label="Candidatos aptos por faixa de acertos: <?= e(implode('; ', array_map(fn($k, $n) => "$k acertos: $n", array_keys($r['faixas']), $r['faixas']))) ?>">
       <?php foreach ($r['faixas'] as $faixa => $n): $minha = $faixa === $minhaFaixa; ?>
         <div class="rd-col <?= $minha ? 'rd-col-minha' : '' ?>">
           <span class="rd-col-n"><?= $n ?></span>
@@ -87,7 +80,7 @@ radar_capa('Radar da nota de corte', 'Acompanhe o desempenho dos candidatos e as
         </div>
       <?php endforeach; ?>
     </div>
-    <p class="rd-nota">Número de candidatos aptos em cada faixa de pontos.<?= $minhaFaixa ? ' Em laranja, a faixa da sua nota.' : '' ?></p>
+    <p class="rd-nota">Número de candidatos aptos em cada faixa de acertos.<?= $minhaFaixa ? ' Em laranja, a faixa da sua nota.' : '' ?></p>
     <?php endif; ?>
   </section>
 

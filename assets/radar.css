@@ -264,3 +264,8 @@ input:focus,select:focus{border-color:var(--azul);outline:none;box-shadow:0 0 0 
 .rd-dados{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:13.5px;color:var(--suave)}
 .rd-dados b{color:var(--marinho)}
 @media (max-width:520px){.rd-cf-cen b{font-size:17px}.rd-cf-cen .rd-cf-cen-destaque b{font-size:21px}.rd-cf-cen small{display:none}}
+/* grade de informações do ranking com 5 itens: linhas finas pelo gap */
+.rd-info-3{gap:1px;background:var(--linha)}
+.rd-info-3>div{background:#fff;border:0!important}
+.rd-info-3>div.rd-span2{grid-column:span 2}
+@media (max-width:640px){.rd-info-3>div.rd-span2{grid-column:auto}}

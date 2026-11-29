@@ -283,8 +283,8 @@ function radar_pontuar(array $a): array
     foreach (RADAR_MATERIAS as $k => [$nome, , $min]) {
         if ($r[$k] < $min) $falhas[] = "$nome: {$r[$k]} acerto" . ($r[$k] === 1 ? '' : 's') . " (mínimo $min)";
     }
-    if ($r['p1'] < 12) $falhas[] = "Total da P1 (conhecimentos gerais): {$r['p1']} pontos (mínimo 12)";
-    if ($r['total'] < 40) $falhas[] = "Total da prova: {$r['total']} pontos (mínimo 40)";
+    if ($r['p1'] < 12) $falhas[] = "Total da P1 (conhecimentos gerais): {$r['p1']} acertos (mínimo 12)";
+    if ($r['total'] < 40) $falhas[] = "Total da prova: {$r['total']} acertos (mínimo 40)";
     $r['apto'] = $falhas ? 0 : 1;
     $r['falhas'] = $falhas;
     return $r;
@@ -663,16 +663,22 @@ function radar_pts(float $v): string
     return number_format($v, 2, ',', '.');
 }
 
-/** "76,00 pontos" (estimativa central). */
+/** Acertos sem casas decimais: 76. */
+function radar_ac(float $v): string
+{
+    return number_format(round($v), 0, ',', '.');
+}
+
+/** "76 acertos" (estimativa central). */
 function radar_faixa_texto(?array $proj, bool $pontos = true): string
 {
     if (!$proj) return 'Dados insuficientes';
-    return radar_pts($proj['central'] ?? $proj['min']) . ($pontos ? ' pontos' : '');
+    return radar_ac($proj['central'] ?? $proj['min']) . ($pontos ? ' acertos' : '');
 }
 
 /** "75,50 a 76,50" */
 function radar_janela_texto(?array $proj): string
 {
     if (!$proj) return '';
-    return radar_pts($proj['min']) . ' a ' . radar_pts($proj['max']);
+    return radar_ac($proj['min']) . ' a ' . radar_ac($proj['max']);
 }

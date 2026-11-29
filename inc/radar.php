@@ -8,7 +8,7 @@ ini_set('display_errors', '0');
 error_reporting(E_ALL);
 
 const RADAR_SITE_PRINCIPAL = 'https://esconcursos.com.br';
-const RADAR_VERSAO_CSS = '6';
+const RADAR_VERSAO_CSS = '7';
 
 if (is_file(__DIR__ . '/config.local.php')) require __DIR__ . '/config.local.php'; // só para testes
 require __DIR__ . '/conexao.php';
@@ -236,22 +236,22 @@ function radar_barra_convergencia(?array $proj, int $aptos, ?int $limite = null)
     $larg = max(0.6, ($max - $min) / ($fim - $ini) * 100);
     $esq = min(max(0, ($min - $ini) / ($fim - $ini) * 100), 100 - $larg);
     ob_start(); ?>
-<figure class="rd-cf" aria-label="Estimativa central <?= e(radar_pts($cen)) ?>; faixa por cenários de <?= e(radar_pts($min)) ?> a <?= e(radar_pts($max)) ?>">
-  <figcaption class="rd-cf-topo"><span><?= radar_num($aptos) ?> candidatos aptos cadastrados<?= $limite ? ' · limite de convocação ' . radar_num($limite) : '' ?></span><span>Amplitude: <?= e(radar_pts($amp)) ?> pontos</span></figcaption>
+<figure class="rd-cf" aria-label="Estimativa central <?= e(radar_ac($cen)) ?>; faixa por cenários de <?= e(radar_ac($min)) ?> a <?= e(radar_ac($max)) ?>">
+  <figcaption class="rd-cf-topo"><span><?= radar_num($aptos) ?> candidatos aptos cadastrados<?= $limite ? ' · limite de convocação ' . radar_num($limite) : '' ?></span><span>Amplitude: <?= e(radar_ac($amp)) ?> acertos</span></figcaption>
   <div class="rd-cf-regua">
-    <strong class="rd-cf-central" style="left:<?= $x($cen) ?>"><?= e(radar_pts($cen)) ?></strong>
+    <strong class="rd-cf-central" style="left:<?= $x($cen) ?>"><?= e(radar_ac($cen)) ?></strong>
     <div class="rd-cf-trilho">
       <span class="rd-cf-faixa" style="left:<?= round($esq, 3) ?>%;width:<?= round($larg, 3) ?>%"></span>
       <span class="rd-cf-linha" style="left:<?= $x($cen) ?>"></span>
       <span class="rd-cf-ponto" style="left:<?= $x($cen) ?>"></span>
     </div>
-    <span class="rd-cf-rot rd-cf-rot-min" style="left:<?= $x($min) ?>"><?= e(radar_pts($min)) ?></span>
-    <span class="rd-cf-rot rd-cf-rot-max" style="left:<?= $x($max) ?>"><?= e(radar_pts($max)) ?></span>
+    <span class="rd-cf-rot rd-cf-rot-min" style="left:<?= $x($min) ?>"><?= e(radar_ac($min)) ?></span>
+    <span class="rd-cf-rot rd-cf-rot-max" style="left:<?= $x($max) ?>"><?= e(radar_ac($max)) ?></span>
   </div>
   <ul class="rd-cf-cen">
-    <li><span>Limite inferior</span><b><?= e(radar_pts($min)) ?></b><small>concorrência menos elevada</small></li>
-    <li class="rd-cf-cen-destaque"><span>Estimativa central</span><b><?= e(radar_pts($cen)) ?></b><small>mediana das simulações</small></li>
-    <li><span>Limite superior</span><b><?= e(radar_pts($max)) ?></b><small>concorrência elevada</small></li>
+    <li><span>Limite inferior</span><b><?= e(radar_ac($min)) ?></b><small>concorrência menos elevada</small></li>
+    <li class="rd-cf-cen-destaque"><span>Estimativa central</span><b><?= e(radar_ac($cen)) ?></b><small>mediana das simulações</small></li>
+    <li><span>Limite superior</span><b><?= e(radar_ac($max)) ?></b><small>concorrência elevada</small></li>
   </ul>
   <?php if (($proj['sem_corte'] ?? 0) >= 50): ?><p class="rd-cf-leg"><b>Na maior parte dos cenários, todos os habilitados caberiam no limite de convocação:</b> não haveria corte competitivo além do perfil mínimo.</p><?php endif; ?>
   <p class="rd-cf-leg">Faixa por cenários de concorrência (<?= radar_num($proj['simulacoes'] ?? 10000) ?> simulações). Não é um intervalo de confiança nem garantia de classificação.</p>

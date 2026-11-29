@@ -171,7 +171,7 @@ if ($eu && !$erros && !isset($_GET['editar'])):
   <?php endif; ?>
 
   <div class="rd-numeros">
-    <div class="rd-num rd-num-forte"><span class="rd-num-rot">Pontuação total</span><strong><?= $p['total'] ?><small>/80</small></strong></div>
+    <div class="rd-num rd-num-forte"><span class="rd-num-rot">Total de acertos</span><strong><?= $p['total'] ?><small>/80</small></strong></div>
     <div class="rd-num rd-num-forte"><span class="rd-num-rot">Aproveitamento</span><strong><?= radar_num($p['aproveitamento']) ?><small>%</small></strong></div>
     <div class="rd-num"><span class="rd-num-rot">Posição no ranking colaborativo</span><strong><?= $pos ? e(radar_posicao_texto($pos)) : '—' ?></strong><?php if (!$pos): ?><small class="rd-num-obs">Só quem atinge o perfil mínimo entra no ranking</small><?php elseif ($pos[0] !== $pos[1]): ?><small class="rd-num-obs">Empate: a idade decide e não é coletada</small><?php endif; ?></div>
     <div class="rd-num"><span class="rd-num-rot">Participantes aptos cadastrados</span><strong><?= radar_num($res['aptos']) ?></strong></div>
@@ -179,12 +179,11 @@ if ($eu && !$erros && !isset($_GET['editar'])):
 
   <dl class="rd-info">
     <div><dt>Perfil mínimo</dt><dd class="<?= $p['apto'] ? 'rd-ok' : 'rd-erro' ?>"><?= $p['apto'] ? 'Atingido' : 'Não atingido' ?></dd></div>
-    <div><dt>Nota de corte estimada</dt><dd><?= $proj ? e(radar_pts($proj['central'])) . ' pontos' : 'Aguardando dados' ?><?php if ($proj): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($proj)) ?></small><?php endif; ?></dd></div>
+    <div><dt>Nota de corte estimada</dt><dd><?= $proj ? e(radar_faixa_texto($proj)) : 'Aguardando dados' ?><?php if ($proj): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($proj)) ?></small><?php endif; ?></dd></div>
     <div><dt>Limite da <?= $lista === 'geral' ? 'listagem geral' : 'listagem ' . e(RADAR_LISTAS_CURTO[$lista]) ?></dt><dd><?= $res['limite'] ? radar_num($res['limite']) . ' candidatos' : 'Aguardando vagas oficiais' ?></dd></div>
   </dl>
 
   <?= $proj ? radar_barra_convergencia($proj, $res['aptos'], $res['limite']) : radar_sem_projecao($res['motivo']) ?>
-  <?= radar_aviso_projecao() ?>
 
   <?php
   // edital 13.4: habilitado para a prova prática quem estiver dentro do limite em pelo menos uma listagem
