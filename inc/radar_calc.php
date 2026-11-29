@@ -345,21 +345,15 @@ function radar_nota_posicao(array $totais, float $pos): float
 /**
  * Nota de corte, por disciplina e listagem:
  *  - menos de 30 aptos cadastrados: dados insuficientes;
- *  - de 30 até o limite de convocação: ESTIMADA por convergência progressiva
- *    (nota central = posição aptos ÷ 4; mínima e máxima pelos divisores da tabela);
- *  - aptos cadastrados chegaram ao limite (ex.: 221 em Biologia): OBSERVADA = nota de quem
- *    ocupa a posição-limite (sem divisão).
+ *  - a partir de 30: ESTIMADA por convergência progressiva, sempre (não há regra da posição-limite)
+ *    nota central = posição aptos ÷ 4; mínima e máxima pelos divisores da tabela.
  * $totais em ordem decrescente. Devolve null quando não há dados suficientes.
  */
 function radar_projecao(array $totais, ?int $limite, ?int $inscritos, array $cfg, float $ajuste = 0): ?array
 {
     $n = count($totais);
-    if (!$limite || $n < max(1, (int)$cfg['amostra_minima'])) return null;
+    if ($n < max(1, (int)$cfg['amostra_minima'])) return null;
     $lim = fn($v) => round(max(40, min(80, $v + $ajuste)), 2);
-    if ($n >= $limite) {
-        $obs = $lim($totais[$limite - 1]);
-        return ['min' => $obs, 'max' => $obs, 'central' => $obs, 'tipo' => 'observada', 'posicao' => $limite, 'cenarios' => ['observada' => $obs]];
-    }
     $div = RADAR_CONVERGENCIA[30];
     foreach (RADAR_CONVERGENCIA as $desde => $d) {
         if ($n >= $desde) { $div = $d; break; }
@@ -475,6 +469,6 @@ function radar_faixa_texto(?array $proj, bool $pontos = true): string
 /** "75,50 a 76,50" */
 function radar_janela_texto(?array $proj): string
 {
-    if (!$proj || $proj['tipo'] !== 'estimada') return '';
+    if (!$proj) return '';
     return radar_pts($proj['min']) . ' a ' . radar_pts($proj['max']);
 }

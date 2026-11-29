@@ -8,7 +8,7 @@ ini_set('display_errors', '0');
 error_reporting(E_ALL);
 
 const RADAR_SITE_PRINCIPAL = 'https://esconcursos.com.br';
-const RADAR_VERSAO_CSS = '4';
+const RADAR_VERSAO_CSS = '5';
 
 if (is_file(__DIR__ . '/config.local.php')) require __DIR__ . '/config.local.php'; // só para testes
 require __DIR__ . '/conexao.php';
@@ -201,4 +201,43 @@ function radar_rodape(): void
 </body>
 </html>
 <?php
+}
+
+/**
+ * Barrinha da convergência progressiva (desenho do professor): nota central em destaque,
+ * faixa sombreada (margem para baixo e para cima), mínima e máxima embaixo e a amplitude.
+ */
+function radar_barra_convergencia(?array $proj, int $aptos): string
+{
+    if (!$proj) return '';
+    $min = (float)$proj['min'];
+    $max = (float)$proj['max'];
+    $cen = (float)$proj['central'];
+    $amp = $max - $min;
+    // janela da régua: centrada na nota central, com folga para a faixa aparecer inteira
+    $meia = max(5.0, $amp * 0.75 + 1.5);
+    $ini = $cen - $meia;
+    $fim = $cen + $meia;
+    if ($ini < 40) { $fim += 40 - $ini; $ini = 40; }
+    if ($fim > 80) { $ini = max(40, $ini - ($fim - 80)); $fim = 80; }
+    $x = fn($v) => round(($v - $ini) / ($fim - $ini) * 100, 3) . '%';
+    $larg = max(0.6, ($max - $min) / ($fim - $ini) * 100);
+    $esq = min(max(0, ($min - $ini) / ($fim - $ini) * 100), 100 - $larg);
+    ob_start(); ?>
+<figure class="rd-cf" aria-label="Nota de corte estimada <?= e(radar_pts($cen)) ?>, faixa de <?= e(radar_pts($min)) ?> a <?= e(radar_pts($max)) ?>">
+  <figcaption class="rd-cf-topo"><span><?= radar_num($aptos) ?> candidatos aptos</span><span>Amplitude: <?= e(radar_pts($amp)) ?> pontos</span></figcaption>
+  <div class="rd-cf-regua">
+    <strong class="rd-cf-central" style="left:<?= $x($cen) ?>"><?= e(radar_pts($cen)) ?></strong>
+    <div class="rd-cf-trilho">
+      <span class="rd-cf-faixa" style="left:<?= round($esq, 3) ?>%;width:<?= round($larg, 3) ?>%"></span>
+      <span class="rd-cf-linha" style="left:<?= $x($cen) ?>"></span>
+      <span class="rd-cf-ponto" style="left:<?= $x($cen) ?>"></span>
+    </div>
+    <span class="rd-cf-rot rd-cf-rot-min" style="left:<?= $x($min) ?>"><?= e(radar_pts($min)) ?></span>
+    <span class="rd-cf-rot rd-cf-rot-max" style="left:<?= $x($max) ?>"><?= e(radar_pts($max)) ?></span>
+  </div>
+  <p class="rd-cf-leg">Nota mínima, central e máxima estimadas. A faixa fica mais estreita conforme mais aptos se cadastram.</p>
+</figure>
+<?php
+    return (string)ob_get_clean();
 }

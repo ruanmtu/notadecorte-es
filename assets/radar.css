@@ -235,3 +235,18 @@ input:focus,select:focus{border-color:var(--azul);outline:none;box-shadow:0 0 0 
 .rd-sub-info{font-family:var(--texto);font-size:12.5px;font-weight:600;color:var(--suave)}
 .rd-janela{display:block;font-family:var(--texto);font-size:13px;font-weight:600;color:var(--suave);margin-top:2px}
 .rd-central{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;border-radius:2px;background:#8A6400}
+/* barrinha da convergência progressiva */
+.rd-cf{margin:18px 0 0;padding:18px 20px 16px;border:1px solid var(--linha);border-radius:14px;background:#fff}
+.rd-cf-topo{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:14px}
+.rd-cf-topo span:first-child{font-weight:700;color:var(--marinho)}
+.rd-cf-topo span:last-child{color:var(--suave)}
+.rd-cf-regua{position:relative;margin:0 6%;padding:58px 0 40px}
+.rd-cf-central{position:absolute;top:8px;transform:translateX(-50%);font-family:var(--titulo);font-weight:800;font-size:30px;line-height:1;color:var(--marinho);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rd-cf-trilho{position:relative;height:26px;border-radius:999px;background:#EEF0F4}
+.rd-cf-faixa{position:absolute;top:0;bottom:0;border-radius:999px;background:#A9BFF0}
+.rd-cf-linha{position:absolute;top:-12px;bottom:-12px;width:5px;margin-left:-2.5px;border-radius:3px;background:var(--azul)}
+.rd-cf-ponto{position:absolute;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:var(--azul)}
+.rd-cf-rot{position:absolute;bottom:4px;font-size:clamp(16px,2.4vw,21px);color:var(--tinta);font-variant-numeric:tabular-nums;white-space:nowrap}
+.rd-cf-rot-min{transform:translateX(calc(-100% - 6px))}
+.rd-cf-rot-max{transform:translateX(6px)}
+.rd-cf-leg{font-size:13px;color:var(--suave)}
