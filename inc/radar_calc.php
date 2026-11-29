@@ -785,3 +785,75 @@ function radar_limpar(PDO $db, array $ids, ?int $usuarioId = null): int
        ->execute([$usuarioId, 'limpou cadastros suspeitos', count($copia) . ' cadastro(s): ' . json_encode($copia, JSON_UNESCAPED_UNICODE), radar_agora()]);
     return count($copia);
 }
+
+/* ------------------------------------------------------------------ bloqueio por IP */
+
+function radar_bloqueios_schema(PDO $db): void
+{
+    static $feito = false;
+    if ($feito) return;
+    $feito = true;
+    try {
+        $db->query('SELECT 1 FROM radar_bloqueios LIMIT 1');
+        return;
+    } catch (Throwable $e) {
+    }
+    $sqlite = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    $id = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY';
+    $fim = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    try {
+        $db->exec("CREATE TABLE IF NOT EXISTS radar_bloqueios (id $id, ip VARCHAR(45) NOT NULL, motivo VARCHAR(255) NULL, tentativas INT NOT NULL DEFAULT 0, ultima_tentativa DATETIME NULL, criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)$fim");
+        $db->exec('CREATE UNIQUE INDEX uk_radar_bloq_ip ON radar_bloqueios (ip)');
+    } catch (Throwable $e) {
+    }
+    // pedido do professor em 29/11/2026: cadastros com notas falsas vindos deste IP
+    radar_bloquear($db, '45.170.221.221', 'Notas e nomes falsos (bloqueado a pedido do professor)', null);
+}
+
+/** Aceita IP exato (45.170.221.221) ou faixa com * no fim (45.170.221.*). */
+function radar_ip_normalizar(string $ip): ?string
+{
+    $ip = trim($ip);
+    if (filter_var($ip, FILTER_VALIDATE_IP)) return $ip;
+    if (preg_match('/^(\d{1,3}\.){1,3}\*$/', $ip)) return $ip;
+    return null;
+}
+
+function radar_ip_bloqueado(PDO $db, string $ip): ?array
+{
+    if ($ip === '') return null;
+    radar_bloqueios_schema($db);
+    try {
+        foreach ($db->query('SELECT * FROM radar_bloqueios') as $b) {
+            $regra = $b['ip'];
+            if ($regra === $ip || (str_ends_with($regra, '*') && str_starts_with($ip, rtrim($regra, '*')))) return $b;
+        }
+    } catch (Throwable $e) {
+    }
+    return null;
+}
+
+function radar_bloquear(PDO $db, string $ip, string $motivo, ?int $usuarioId): bool
+{
+    $ip = radar_ip_normalizar($ip);
+    if (!$ip) return false;
+    radar_bloqueios_schema($db);
+    $sqlite = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    $st = $db->prepare(($sqlite ? 'INSERT OR IGNORE' : 'INSERT IGNORE') . ' INTO radar_bloqueios (ip, motivo, criado_em) VALUES (?, ?, ?)');
+    $st->execute([$ip, mb_substr($motivo, 0, 255), radar_agora()]);
+    if ($st->rowCount()) {
+        $db->prepare('INSERT INTO radar_log (usuario_id, acao, detalhe, criado_em) VALUES (?, ?, ?, ?)')
+           ->execute([$usuarioId, 'bloqueou IP', $ip . ($motivo ? " — $motivo" : ''), radar_agora()]);
+    }
+    return true;
+}
+
+function radar_desbloquear(PDO $db, int $id, ?int $usuarioId): void
+{
+    $st = $db->prepare('SELECT ip FROM radar_bloqueios WHERE id = ?');
+    $st->execute([$id]);
+    if ($ip = $st->fetchColumn()) {
+        $db->prepare('DELETE FROM radar_bloqueios WHERE id = ?')->execute([$id]);
+        $db->prepare('INSERT INTO radar_log (usuario_id, acao, detalhe, criado_em) VALUES (?, ?, ?, ?)')->execute([$usuarioId, 'desbloqueou IP', $ip, radar_agora()]);
+    }
+}

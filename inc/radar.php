@@ -38,7 +38,25 @@ function radar_db(): PDO
         exit('<!doctype html><meta charset="utf-8"><title>Radar da Nota de Corte</title><p style="font-family:sans-serif;padding:40px">Estamos com uma instabilidade. Tente de novo em alguns minutos.</p>');
     }
     radar_schema($pdo);
+    radar_barrar_ip($pdo);
     return $pdo;
+}
+
+/** IP bloqueado pelo professor: não abre nenhuma página do Radar. */
+function radar_barrar_ip(PDO $db): void
+{
+    $b = radar_ip_bloqueado($db, radar_ip());
+    if (!$b) return;
+    try {
+        $db->prepare('UPDATE radar_bloqueios SET tentativas = tentativas + 1, ultima_tentativa = ? WHERE id = ?')->execute([radar_agora(), $b['id']]);
+    } catch (Throwable $e) {
+    }
+    http_response_code(403);
+    header('Cache-Control: no-store');
+    exit('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acesso bloqueado · Radar da Nota de Corte</title>'
+        . '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0B1631;font-family:system-ui,sans-serif;color:#fff;text-align:center;padding:24px">'
+        . '<div style="max-width:440px"><h1 style="font-size:24px;margin:0 0 12px">Acesso bloqueado</h1>'
+        . '<p style="color:#CED7EA;line-height:1.6;margin:0">O acesso ao Radar da Nota de Corte foi bloqueado para esta conexão por uso indevido da ferramenta. Se você acredita que é um engano, fale com o ES Concursos.</p></div></body></html>');
 }
 
 function e($v): string
