@@ -363,7 +363,11 @@ function radar_projecao(array $totais, ?int $limite, ?int $inscritos, array $cfg
     $minima = $lim(radar_nota_posicao($totais, $n / $dMin));
     $central = $lim(radar_nota_posicao($totais, $n / $dCen));
     $maxima = $lim(radar_nota_posicao($totais, $n / $dMax));
-    return ['min' => min($minima, $central), 'max' => max($maxima, $central), 'central' => $central, 'tipo' => 'estimada',
+    // faixa simétrica: a amplitude real (máxima − mínima) fica metade abaixo e metade acima da nota central
+    $meia = (max($maxima, $central) - min($minima, $central)) / 2;
+    $baixo = round(max(40, $central - $meia), 2);
+    $cima = round(min(80, $central + $meia), 2);
+    return ['min' => $baixo, 'max' => $cima, 'central' => $central, 'tipo' => 'estimada',
             'posicao' => (int)round($n / $dCen), 'divisores' => $div, 'cenarios' => ['minima' => $minima, 'central' => $central, 'maxima' => $maxima]];
 }
 
