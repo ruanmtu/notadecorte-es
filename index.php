@@ -179,11 +179,12 @@ if ($eu && !$erros && !isset($_GET['editar'])):
 
   <dl class="rd-info">
     <div><dt>Perfil mínimo</dt><dd class="<?= $p['apto'] ? 'rd-ok' : 'rd-erro' ?>"><?= $p['apto'] ? 'Atingido' : 'Não atingido' ?></dd></div>
-    <div><dt>Nota de corte estimada</dt><dd><?= e(radar_faixa_texto($proj)) ?><?php if ($proj): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($proj)) ?></small><?php endif; ?></dd></div>
+    <div><dt>Nota de corte estimada</dt><dd><?= $proj ? e(radar_pts($proj['central'])) . ' pontos' : 'Aguardando dados' ?><?php if ($proj): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($proj)) ?></small><?php endif; ?></dd></div>
     <div><dt>Limite da <?= $lista === 'geral' ? 'listagem geral' : 'listagem ' . e(RADAR_LISTAS_CURTO[$lista]) ?></dt><dd><?= $res['limite'] ? radar_num($res['limite']) . ' candidatos' : 'Aguardando vagas oficiais' ?></dd></div>
   </dl>
 
-  <?= radar_barra_convergencia($proj, $res['aptos']) ?>
+  <?= $proj ? radar_barra_convergencia($proj, $res['aptos'], $res['limite']) : radar_sem_projecao($res['motivo']) ?>
+  <?= radar_aviso_projecao() ?>
 
   <?php
   // edital 13.4: habilitado para a prova prática quem estiver dentro do limite em pelo menos uma listagem

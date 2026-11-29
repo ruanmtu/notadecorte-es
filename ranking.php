@@ -54,16 +54,23 @@ radar_capa('Radar da nota de corte', 'Acompanhe o desempenho dos candidatos e as
       <div><dt>Inscritos no concurso</dt><dd><?= $r['inscritos'] ? radar_num($r['inscritos']) : 'Aguardando dado oficial' ?></dd></div>
       <div><dt>Vagas imediatas</dt><dd><?= $r['vagas'] ? radar_num($r['vagas']) : 'Aguardando dado oficial' ?></dd></div>
       <div><dt>Limite de convocação utilizado</dt><dd><?= $r['limite'] ? radar_num($r['limite']) : '—' ?></dd></div>
-      <div><dt>Posição da nota central</dt><dd><?= $r['projecao'] ? radar_num($r['projecao']['posicao']) . 'º (aptos ÷ 4)' : '—' ?></dd></div>
-      <div><dt>Nota de corte estimada</dt><dd class="rd-destaque"><?= e(radar_faixa_texto($r['projecao'])) ?><?php if ($r['projecao']): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($r['projecao'])) ?></small><?php endif; ?></dd></div>
+      <div><dt>Posição de referência</dt><dd><?= $r['projecao'] ? radar_num($r['projecao']['pos_ref']) . 'º dos aptos cadastrados' : '—' ?></dd></div>
+      <div><dt>Nota de corte estimada</dt><dd class="rd-destaque"><?= $r['projecao'] ? e(radar_pts($r['projecao']['central'])) . ' pontos' : 'Aguardando dados' ?><?php if ($r['projecao']): ?><small class="rd-janela">faixa de <?= e(radar_janela_texto($r['projecao'])) ?></small><?php endif; ?></dd></div>
       <div><dt>Última atualização</dt><dd><?= e(radar_data($r['atualizado'])) ?></dd></div>
     </dl>
-    <?php $min = (int)$cfg['amostra_minima']; $pj = $r['projecao']; ?>
+    <?php $pj = $r['projecao']; ?>
     <?php if (!$pj): ?>
-      <p class="rd-nota">A estimativa da nota de corte começa quando houver <?= $min ?> candidatos aptos cadastrados nesta listagem (faltam <?= max(0, $min - $r['aptos']) ?>).</p>
+      <?= radar_sem_projecao($r['motivo']) ?>
+      <?php if ($r['motivo'] === 'amostra'): ?><p class="rd-nota" style="margin-top:8px">Faltam <?= max(0, (int)$cfg['amostra_minima'] - $r['aptos']) ?> candidatos aptos nesta listagem.</p><?php endif; ?>
     <?php else: ?>
-      <?= radar_barra_convergencia($pj, $r['aptos']) ?>
+      <?= radar_barra_convergencia($pj, $r['aptos'], $r['limite']) ?>
+      <p class="rd-dados">
+        <span>Habilitados estimados: <b><?= radar_num($pj['h'][1]) ?></b> (de <?= radar_num($pj['h'][0]) ?> a <?= radar_num($pj['h'][2]) ?>)</span>
+        <span>Proporção de convocação: <b><?= radar_num($pj['proporcao'], 1) ?>%</b></span>
+        <span>Cobertura estimada do Radar: <b><?= radar_num($pj['cobertura'], 1) ?>%</b> dos habilitados</span>
+      </p>
     <?php endif; ?>
+    <?= radar_aviso_projecao() ?>
   </section>
 
   <section class="rd-bloco" aria-labelledby="t-dist">

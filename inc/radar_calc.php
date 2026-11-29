@@ -53,6 +53,34 @@ const RADAR_VAGAS_EDITAL = [
     'Sociologia'                                  => [60, 16, 4],
 ];
 
+/** Inscritos oficiais por disciplina (total do código de opção). */
+const RADAR_INSCRITOS_EDITAL = [
+    'História' => 6999, 'Atendimento Educacional Especializado — AEE' => 11477, 'Geografia' => 4847, 'Biologia' => 6460,
+    'Língua Portuguesa' => 10958, 'Educação Física' => 6929, 'Química' => 4064, 'Matemática' => 8425,
+    'Língua Inglesa' => 2756, 'Arte-Educação' => 2037, 'Filosofia' => 1808, 'Sociologia' => 1728,
+    'Física' => 2732, 'Língua Espanhola' => 1064,
+];
+
+/** Parâmetros iniciais (%): [abstenção mín, central, máx, habilitação mín, central, máx]. AEE é provisório. */
+const RADAR_TAXAS_EDITAL = [
+    'História'                                    => [5, 9.73, 18, 37, 47.02, 57],
+    'Atendimento Educacional Especializado — AEE' => [5, 13.35, 22, 25, 40, 55],
+    'Geografia'                                   => [5, 9.33, 18, 42, 51.50, 62],
+    'Biologia'                                    => [5, 10.29, 18, 29, 39.08, 49],
+    'Língua Portuguesa'                           => [5, 9.57, 18, 34, 43.79, 54],
+    'Educação Física'                             => [5, 10.70, 19, 10, 18.00, 28],
+    'Química'                                     => [5, 8.93, 17, 32, 41.76, 52],
+    'Matemática'                                  => [5, 9.85, 18, 14, 24.22, 34],
+    'Língua Inglesa'                              => [5, 8.88, 17, 31, 40.91, 51],
+    'Arte-Educação'                               => [7, 13.15, 22, 43, 53.48, 63],
+    'Filosofia'                                   => [5, 10.53, 19, 27, 37.13, 47],
+    'Sociologia'                                  => [5, 11.02, 20, 40, 49.55, 60],
+    'Física'                                      => [5, 8.81, 17, 29, 38.98, 49],
+    'Língua Espanhola'                            => [5, 11.21, 20, 43, 52.84, 63],
+];
+
+const RADAR_TAXAS_CAMPOS = ['abst_min', 'abst_cen', 'abst_max', 'hab_min', 'hab_cen', 'hab_max'];
+
 const RADAR_LISTAS = [
     'geral' => 'Listagem geral',
     'ppp'   => 'Pessoas pretas ou pardas',
@@ -67,7 +95,8 @@ const RADAR_CFG_PADRAO = [
     'multiplicador'  => '1.7',
     'arredondamento' => 'normal',  // edital 13.4.2: decimal >= 0,5 sobe, < 0,5 desce (cima | normal | baixo)
     'base_geral'     => 'total',   // edital 13.4 a: vagas ofertadas por código de opção (total | ampla)
-    'amostra_minima' => '30',      // aptos cadastrados para começar a estimar
+    'amostra_minima' => '30',      // aptos cadastrados para começar a projeção
+    'simulacoes'     => '10000',   // Monte Carlo
     'publicar'       => '1',
     'gabarito_ref'   => 'preliminar',
 ];
@@ -87,6 +116,7 @@ function radar_schema(PDO $db): void
     try {
         $db->query('SELECT 1 FROM radar_participantes LIMIT 1');
         $db->query('SELECT 1 FROM radar_log LIMIT 1');
+        radar_migrar($db);
         return;
     } catch (Throwable $e) {
     }
@@ -126,6 +156,46 @@ function radar_schema(PDO $db): void
     $ins = $sqlite ? 'INSERT OR IGNORE' : 'INSERT IGNORE';
     $st = $db->prepare("$ins INTO radar_disciplinas (disciplina) VALUES (?)");
     foreach (RADAR_DISCIPLINAS as $d) $st->execute([$d]);
+    radar_migrar($db);
+}
+
+/** Versão 2: taxas por disciplina, limites por modalidade, nota oficial e histórico das projeções. */
+function radar_migrar(PDO $db): void
+{
+    try {
+        $v = $db->query("SELECT valor FROM radar_config WHERE chave = 'schema_v2'")->fetchColumn();
+        if ($v === '1') return;
+    } catch (Throwable $e) {
+        return;
+    }
+    $sqlite = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    $cols = ['abst_min' => 'DECIMAL(5,2) NULL', 'abst_cen' => 'DECIMAL(5,2) NULL', 'abst_max' => 'DECIMAL(5,2) NULL',
+             'hab_min' => 'DECIMAL(5,2) NULL', 'hab_cen' => 'DECIMAL(5,2) NULL', 'hab_max' => 'DECIMAL(5,2) NULL',
+             'limite_geral' => 'INT NULL', 'limite_ppp' => 'INT NULL', 'limite_pcd' => 'INT NULL', 'corte_oficial' => 'DECIMAL(5,2) NULL'];
+    foreach ($cols as $c => $t) {
+        try { $db->exec("ALTER TABLE radar_disciplinas ADD COLUMN $c $t"); } catch (Throwable $e) { /* já existe */ }
+    }
+    $id = $sqlite ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY';
+    $fim = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    try {
+        $db->exec("CREATE TABLE IF NOT EXISTS radar_projecoes (
+          id $id, disciplina VARCHAR(60) NOT NULL, lista VARCHAR(8) NOT NULL, aptos INT NOT NULL, limite INT NULL, inscritos INT NULL,
+          p5 DECIMAL(5,2) NULL, p50 DECIMAL(5,2) NULL, p95 DECIMAL(5,2) NULL, h_p5 INT NULL, h_p50 INT NULL, h_p95 INT NULL,
+          sem_corte DECIMAL(5,2) NULL, pos_ref INT NULL, simulacoes INT NULL, assinatura CHAR(32) NOT NULL,
+          criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )$fim");
+        $db->exec('CREATE INDEX idx_radar_proj_ass ON radar_projecoes (assinatura)');
+    } catch (Throwable $e) {
+    }
+    try { $db->exec('CREATE INDEX idx_radar_proj_disc ON radar_projecoes (disciplina, lista, id)'); } catch (Throwable $e) {}
+    // dados iniciais do documento (só onde ainda está vazio)
+    $st = $db->prepare('UPDATE radar_disciplinas SET inscritos_geral = ? WHERE disciplina = ? AND inscritos_geral IS NULL');
+    foreach (RADAR_INSCRITOS_EDITAL as $d => $n) $st->execute([$n, $d]);
+    $st = $db->prepare('UPDATE radar_disciplinas SET abst_min=?, abst_cen=?, abst_max=?, hab_min=?, hab_cen=?, hab_max=? WHERE disciplina = ? AND abst_cen IS NULL');
+    foreach (RADAR_TAXAS_EDITAL as $d => $t) $st->execute(array_merge($t, [$d]));
+    radar_salvar_cfg($db, ['schema_v2' => '1']);
+    $db->prepare('INSERT INTO radar_log (usuario_id, acao, detalhe, criado_em) VALUES (NULL, ?, ?, ?)')
+       ->execute(['nova metodologia', 'Projeção estatística (Monte Carlo + bootstrap): inscritos (72.284) e taxas de abstenção/habilitação por disciplina cadastrados', radar_agora()]);
 }
 
 function radar_cfg(PDO $db): array
@@ -236,6 +306,8 @@ function radar_vagas(array $disc, array $cfg, string $lista): ?int
 
 function radar_limite(array $disc, array $cfg, string $lista): ?int
 {
+    $manual = (int)($disc['limite_' . $lista] ?? 0);
+    if ($manual > 0) return $manual; // limite cadastrado pelo administrador
     $v = radar_vagas($disc, $cfg, $lista);
     if ($v === null) return null;
     $x = $v * (float)str_replace(',', '.', $cfg['multiplicador'] ?: '1.7');
@@ -315,60 +387,187 @@ function radar_quantil(array $totais, float $q): float
     return $a + ($b - $a) * $f;
 }
 
-/**
- * Convergência progressiva: quanto mais aptos cadastrados, mais estreita a faixa.
- * [a partir de N aptos => [divisor da nota mínima, divisor da nota central, divisor da nota máxima]]
- * A nota é a do candidato na posição (aptos ÷ divisor) do ranking dos aptos.
- */
-const RADAR_CONVERGENCIA = [
-    800 => [3.90, 4, 4.10],
-    600 => [3.85, 4, 4.15],
-    400 => [3.75, 4, 4.25],
-    200 => [3.65, 4, 4.35],
-    100 => [3.50, 4, 4.50],
-    50  => [3.25, 4, 4.75],
-    30  => [3.00, 4, 5.00],
-];
-
-/** Nota na posição fracionária $pos (1 = primeiro) do ranking em ordem decrescente, interpolando vizinhos. */
-function radar_nota_posicao(array $totais, float $pos): float
+/** Taxas da disciplina em fração (0–1): [abst mín, cen, máx, hab mín, cen, máx]. */
+function radar_taxas(array $disc): array
 {
-    $n = count($totais);
-    $pos = max(1.0, min((float)$n, $pos));
-    $i = (int)floor($pos);
-    $f = $pos - $i;
-    $a = (float)$totais[$i - 1];
-    $b = (float)$totais[min($n, $i + 1) - 1];
-    return $a + ($b - $a) * $f;
+    $pad = RADAR_TAXAS_EDITAL[$disc['disciplina']] ?? [5, 10, 18, 30, 40, 50];
+    $t = [];
+    foreach (RADAR_TAXAS_CAMPOS as $i => $c) {
+        $v = $disc[$c] ?? null;
+        $t[] = (($v === null || $v === '') ? $pad[$i] : (float)$v) / 100;
+    }
+    // garante mín <= central <= máx
+    [$a1, $a2, $a3, $h1, $h2, $h3] = $t;
+    return [min($a1, $a2), $a2, max($a3, $a2), min($h1, $h2), $h2, max($h3, $h2)];
+}
+
+function radar_rand(): float
+{
+    return mt_rand() / (mt_getrandmax() + 1.0);
+}
+
+/** Distribuição triangular (mínimo, moda, máximo). */
+function radar_triangular(float $a, float $c, float $b): float
+{
+    if ($b - $a < 1e-9) return $c;
+    $u = radar_rand();
+    $fc = ($c - $a) / ($b - $a);
+    return $u < $fc ? $a + sqrt($u * ($b - $a) * ($c - $a)) : $b - sqrt((1 - $u) * ($b - $a) * ($b - $c));
+}
+
+function radar_poisson(float $l): int
+{
+    $L = exp(-$l);
+    $k = 0;
+    $p = 1.0;
+    do { $k++; $p *= radar_rand(); } while ($p > $L);
+    return $k - 1;
+}
+
+/** Binomial(m, p): Poisson nas pontas, Normal no meio (rápido e suficiente para contar candidatos). */
+function radar_binomial(int $m, float $p): int
+{
+    if ($m <= 0 || $p <= 0) return 0;
+    if ($p >= 1) return $m;
+    if ($m <= 25) {
+        $k = 0;
+        for ($i = 0; $i < $m; $i++) if (radar_rand() < $p) $k++;
+        return $k;
+    }
+    $mp = $m * $p;
+    if ($mp < 12) return min($m, radar_poisson($mp));
+    if ($m - $mp < 12) return max(0, $m - radar_poisson($m - $mp));
+    $z = sqrt(-2 * log(1 - radar_rand())) * cos(2 * M_PI * radar_rand());
+    return max(0, min($m, (int)round($mp + $z * sqrt($mp * (1 - $p)))));
 }
 
 /**
- * Nota de corte, por disciplina e listagem:
- *  - menos de 30 aptos cadastrados: dados insuficientes;
- *  - a partir de 30: ESTIMADA por convergência progressiva, sempre (não há regra da posição-limite)
- *    nota central = posição aptos ÷ 4; mínima e máxima pelos divisores da tabela.
- * $totais em ordem decrescente. Devolve null quando não há dados suficientes.
+ * Projeção estatística da nota de corte (Monte Carlo + bootstrap).
+ * Em cada simulação: sorteia abstenção e habilitação (triangular), estima os habilitados
+ * (nunca menos que os aptos cadastrados), completa a população com notas reamostradas dos
+ * aptos cadastrados (os reais são mantidos, sem duplicar), ordena e pega a nota da posição-limite.
+ * Resultado: percentis 5, 50 e 95. Semente fixa pelos dados → mesmo resultado para os mesmos dados.
  */
-function radar_projecao(array $totais, ?int $limite, ?int $inscritos, array $cfg, float $ajuste = 0): ?array
+function radar_simular(array $totais, int $limite, int $inscritos, array $taxas, int $sims, int $semente, float $ajuste = 0): array
 {
     $n = count($totais);
-    if ($n < max(1, (int)$cfg['amostra_minima'])) return null;
-    $lim = fn($v) => round(max(40, min(80, $v + $ajuste)), 2);
-    $div = RADAR_CONVERGENCIA[30];
-    foreach (RADAR_CONVERGENCIA as $desde => $d) {
-        if ($n >= $desde) { $div = $d; break; }
+    $hist = array_count_values($totais);
+    krsort($hist); // da maior nota para a menor
+    $notas = array_keys($hist);
+    $reais = array_values($hist);
+    $prob = array_map(fn($c) => $c / $n, $reais);
+    [$a1, $a2, $a3, $h1, $h2, $h3] = $taxas;
+    mt_srand($semente);
+    $cortes = [];
+    $habs = [];
+    $semCorte = 0;
+    for ($s = 0; $s < $sims; $s++) {
+        $ab = radar_triangular($a1, $a2, $a3);
+        $hb = radar_triangular($h1, $h2, $h3);
+        $H = max($n, (int)round($inscritos * (1 - $ab) * $hb));
+        $habs[] = $H;
+        if ($H <= $limite) { // todos os habilitados seriam convocados
+            $semCorte++;
+            $cortes[] = 40;
+            continue;
+        }
+        $resto = $H - $n;          // candidatos ainda não cadastrados
+        $massa = 1.0;
+        $acum = 0;
+        $corte = end($notas);
+        foreach ($notas as $i => $nota) {
+            $q = $massa > 1e-12 ? min(1.0, $prob[$i] / $massa) : 1.0;
+            $sim = $resto > 0 ? radar_binomial($resto, $q) : 0;
+            $resto -= $sim;
+            $massa -= $prob[$i];
+            $acum += $reais[$i] + $sim;
+            if ($acum >= $limite) { $corte = $nota; break; }
+        }
+        $cortes[] = $corte;
     }
-    [$dMin, $dCen, $dMax] = $div;
-    // divisor menor = posição mais funda no ranking = nota mais baixa
-    $minima = $lim(radar_nota_posicao($totais, $n / $dMin));
-    $central = $lim(radar_nota_posicao($totais, $n / $dCen));
-    $maxima = $lim(radar_nota_posicao($totais, $n / $dMax));
-    // faixa simétrica: a amplitude real (máxima − mínima) fica metade abaixo e metade acima da nota central
-    $meia = (max($maxima, $central) - min($minima, $central)) / 2;
-    $baixo = round(max(40, $central - $meia), 2);
-    $cima = round(min(80, $central + $meia), 2);
-    return ['min' => $baixo, 'max' => $cima, 'central' => $central, 'tipo' => 'estimada',
-            'posicao' => (int)round($n / $dCen), 'divisores' => $div, 'cenarios' => ['minima' => $minima, 'central' => $central, 'maxima' => $maxima]];
+    sort($cortes);
+    sort($habs);
+    $pct = fn(array $v, float $q) => $v[(int)floor($q * (count($v) - 1))];
+    $aj = fn($v) => round(max(40, min(80, $v + $ajuste)), 2);
+    $hCen = max($n, $inscritos * (1 - $a2) * $h2);
+    return [
+        'min'       => $aj($pct($cortes, 0.05)),
+        'central'   => $aj($pct($cortes, 0.50)),
+        'max'       => $aj($pct($cortes, 0.95)),
+        'h'         => [$pct($habs, 0.05), $pct($habs, 0.50), $pct($habs, 0.95)],
+        'sem_corte' => round($semCorte / $sims * 100, 2),
+        'pos_ref'   => max(1, min($n, (int)ceil($n * $limite / $hCen))),
+        'proporcao' => round($limite / $hCen * 100, 2),
+        'cobertura' => round($n / $hCen * 100, 2),
+        'simulacoes'=> $sims,
+        'tipo'      => 'estimada',
+    ];
+}
+
+/** Projeção com cache: só simula de novo quando muda algo (nota, cadastro, parâmetro ou limite). */
+function radar_projecao_cache(PDO $db, array $disc, string $lista, array $totais, ?int $limite, array $cfg): array
+{
+    $n = count($totais);
+    $min = max(1, (int)$cfg['amostra_minima']);
+    if ($n < $min) return ['motivo' => 'amostra'];
+    if (!$limite) return ['motivo' => 'limite'];
+    $inscritos = radar_inscritos($disc, $lista);
+    if (!$inscritos) return ['motivo' => $lista === 'geral' ? 'inscritos' : 'modalidade'];
+    $taxas = radar_taxas($disc);
+    $sims = max(1000, min(50000, (int)$cfg['simulacoes']));
+    $ajuste = (float)($disc['corte_ajuste'] ?? 0);
+    $hist = array_count_values($totais);
+    krsort($hist);
+    $assin = md5(json_encode(['v2', $disc['disciplina'], $lista, $hist, $limite, $inscritos, $taxas, $sims, $ajuste]));
+    static $memo = [];
+    if (isset($memo[$assin])) return $memo[$assin];
+    try {
+        $st = $db->prepare('SELECT * FROM radar_projecoes WHERE assinatura = ? ORDER BY id DESC LIMIT 1');
+        $st->execute([$assin]);
+        if ($r = $st->fetch(PDO::FETCH_ASSOC)) {
+            $hCen = max($n, $inscritos * (1 - $taxas[1]) * $taxas[4]);
+            return $memo[$assin] = [
+                'min' => (float)$r['p5'], 'central' => (float)$r['p50'], 'max' => (float)$r['p95'],
+                'h' => [(int)$r['h_p5'], (int)$r['h_p50'], (int)$r['h_p95']], 'sem_corte' => (float)$r['sem_corte'],
+                'pos_ref' => (int)$r['pos_ref'], 'proporcao' => round($limite / $hCen * 100, 2), 'cobertura' => round($n / $hCen * 100, 2),
+                'simulacoes' => (int)$r['simulacoes'], 'tipo' => 'estimada', 'calculada_em' => $r['criado_em'],
+            ];
+        }
+    } catch (Throwable $e) {
+    }
+    $p = radar_simular($totais, $limite, $inscritos, $taxas, $sims, (int)hexdec(substr($assin, 0, 7)), $ajuste);
+    $p['calculada_em'] = radar_agora();
+    try {
+        $db->prepare('INSERT INTO radar_projecoes (disciplina, lista, aptos, limite, inscritos, p5, p50, p95, h_p5, h_p50, h_p95, sem_corte, pos_ref, simulacoes, assinatura, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+           ->execute([$disc['disciplina'], $lista, $n, $limite, $inscritos, $p['min'], $p['central'], $p['max'], $p['h'][0], $p['h'][1], $p['h'][2], $p['sem_corte'], $p['pos_ref'], $sims, $assin, $p['calculada_em']]);
+    } catch (Throwable $e) {
+    }
+    return $memo[$assin] = $p;
+}
+
+const RADAR_MOTIVOS = [
+    'amostra'    => 'Aguardando quantidade mínima de candidatos aptos para iniciar a projeção da nota de corte.',
+    'limite'     => 'Aguardando o limite de convocação desta listagem.',
+    'inscritos'  => 'Aguardando o número oficial de inscritos desta disciplina.',
+    'modalidade' => 'Ainda não há número oficial de inscritos nesta modalidade. Sem esse dado, a projeção específica da listagem não seria bem fundamentada.',
+];
+
+/** Histórico das projeções e estabilidade (últimas 20 atualizações). */
+function radar_estabilidade(PDO $db, string $disc, string $lista): array
+{
+    try {
+        $st = $db->prepare('SELECT * FROM radar_projecoes WHERE disciplina = ? AND lista = ? ORDER BY id DESC LIMIT 20');
+        $st->execute([$disc, $lista]);
+        $h = $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        $h = [];
+    }
+    if (count($h) < 2) return ['historico' => $h, 'variacao' => null, 'situacao' => 'Poucas atualizações'];
+    $c = array_map(fn($r) => (float)$r['p50'], $h);
+    $var = max($c) - min($c);
+    $amp = (float)$h[0]['p95'] - (float)$h[0]['p5'];
+    $sit = $var <= 1 && $amp <= 3 ? 'Estável' : ($var <= 3 ? 'Em ajuste' : 'Instável');
+    return ['historico' => $h, 'variacao' => $var, 'amplitude' => $amp, 'situacao' => $sit];
 }
 
 function radar_desvio(array $v): float
@@ -402,7 +601,8 @@ function radar_resumo(PDO $db, string $disc, string $lista, ?array $cfg = null):
     $limite = radar_limite($d, $cfg, $lista);
     $inscritos = radar_inscritos($d, $lista);
     $publicar = ($cfg['publicar'] ?? '1') === '1' && (int)($d['publicar'] ?? 1) === 1;
-    $proj = radar_projecao($totais, $limite, $inscritos, $cfg, (float)($d['corte_ajuste'] ?? 0));
+    $sim = radar_projecao_cache($db, $d, $lista, $totais, $limite, $cfg);
+    $proj = isset($sim['motivo']) ? null : $sim;
     $faixas = [];
     foreach (RADAR_FAIXAS as [$a, $b]) {
         $faixas["{$a}–{$b}"] = count(array_filter($totais, fn($t) => $t >= $a && $t <= $b));
@@ -417,9 +617,9 @@ function radar_resumo(PDO $db, string $disc, string $lista, ?array $cfg = null):
         'inscritos'     => $inscritos,
         'vagas'         => radar_vagas($d, $cfg, $lista),
         'limite'        => $limite,
-        'observada'     => radar_observada($totais, $limite),
         'projecao'      => $publicar ? $proj : null,
         'projecao_interna' => $proj,
+        'motivo'        => $sim['motivo'] ?? (!$publicar ? 'oculta' : null),
         'publicado'     => $publicar,
         'atualizado'    => $g['ult'],
         'faixas'        => $faixas,
@@ -463,7 +663,7 @@ function radar_pts(float $v): string
     return number_format($v, 2, ',', '.');
 }
 
-/** "76,00 pontos" (central) — ou a nota observada. */
+/** "76,00 pontos" (estimativa central). */
 function radar_faixa_texto(?array $proj, bool $pontos = true): string
 {
     if (!$proj) return 'Dados insuficientes';

@@ -8,7 +8,7 @@ ini_set('display_errors', '0');
 error_reporting(E_ALL);
 
 const RADAR_SITE_PRINCIPAL = 'https://esconcursos.com.br';
-const RADAR_VERSAO_CSS = '5';
+const RADAR_VERSAO_CSS = '6';
 
 if (is_file(__DIR__ . '/config.local.php')) require __DIR__ . '/config.local.php'; // só para testes
 require __DIR__ . '/conexao.php';
@@ -203,19 +203,31 @@ function radar_rodape(): void
 <?php
 }
 
+/** Aviso obrigatório da projeção (item 15 do documento). */
+function radar_aviso_projecao(): string
+{
+    return '<p class="rd-aviso-proj">' . radar_icone('aviso', 16) . '<span>Projeção estatística colaborativa, baseada nas notas cadastradas e em parâmetros estimados de concorrência. Os resultados estão sujeitos a alterações e não correspondem à classificação oficial do concurso.</span></p>';
+}
+
+/** Mensagem quando ainda não há projeção. */
+function radar_sem_projecao(?string $motivo): string
+{
+    $t = RADAR_MOTIVOS[$motivo ?? ''] ?? 'Projeção indisponível no momento.';
+    return '<p class="rd-sem-proj">' . e($t) . '</p>';
+}
+
 /**
- * Barrinha da convergência progressiva (desenho do professor): nota central em destaque,
- * faixa sombreada (margem para baixo e para cima), mínima e máxima embaixo e a amplitude.
+ * Barrinha da projeção: estimativa central em destaque, faixa por cenários (percentis 5 e 95 das simulações),
+ * limite inferior e superior embaixo.
  */
-function radar_barra_convergencia(?array $proj, int $aptos): string
+function radar_barra_convergencia(?array $proj, int $aptos, ?int $limite = null): string
 {
     if (!$proj) return '';
     $min = (float)$proj['min'];
     $max = (float)$proj['max'];
     $cen = (float)$proj['central'];
     $amp = $max - $min;
-    // janela da régua: centrada na nota central, com folga para a faixa aparecer inteira
-    $meia = max(5.0, $amp * 0.75 + 1.5);
+    $meia = max(5.0, max($cen - $min, $max - $cen) * 1.4 + 1.5);
     $ini = $cen - $meia;
     $fim = $cen + $meia;
     if ($ini < 40) { $fim += 40 - $ini; $ini = 40; }
@@ -224,8 +236,8 @@ function radar_barra_convergencia(?array $proj, int $aptos): string
     $larg = max(0.6, ($max - $min) / ($fim - $ini) * 100);
     $esq = min(max(0, ($min - $ini) / ($fim - $ini) * 100), 100 - $larg);
     ob_start(); ?>
-<figure class="rd-cf" aria-label="Nota de corte estimada <?= e(radar_pts($cen)) ?>, faixa de <?= e(radar_pts($min)) ?> a <?= e(radar_pts($max)) ?>">
-  <figcaption class="rd-cf-topo"><span><?= radar_num($aptos) ?> candidatos aptos</span><span>Amplitude: <?= e(radar_pts($amp)) ?> pontos</span></figcaption>
+<figure class="rd-cf" aria-label="Estimativa central <?= e(radar_pts($cen)) ?>; faixa por cenários de <?= e(radar_pts($min)) ?> a <?= e(radar_pts($max)) ?>">
+  <figcaption class="rd-cf-topo"><span><?= radar_num($aptos) ?> candidatos aptos cadastrados<?= $limite ? ' · limite de convocação ' . radar_num($limite) : '' ?></span><span>Amplitude: <?= e(radar_pts($amp)) ?> pontos</span></figcaption>
   <div class="rd-cf-regua">
     <strong class="rd-cf-central" style="left:<?= $x($cen) ?>"><?= e(radar_pts($cen)) ?></strong>
     <div class="rd-cf-trilho">
@@ -236,7 +248,13 @@ function radar_barra_convergencia(?array $proj, int $aptos): string
     <span class="rd-cf-rot rd-cf-rot-min" style="left:<?= $x($min) ?>"><?= e(radar_pts($min)) ?></span>
     <span class="rd-cf-rot rd-cf-rot-max" style="left:<?= $x($max) ?>"><?= e(radar_pts($max)) ?></span>
   </div>
-  <p class="rd-cf-leg">Nota mínima, central e máxima estimadas. A faixa fica mais estreita conforme mais aptos se cadastram.</p>
+  <ul class="rd-cf-cen">
+    <li><span>Limite inferior</span><b><?= e(radar_pts($min)) ?></b><small>concorrência menos elevada</small></li>
+    <li class="rd-cf-cen-destaque"><span>Estimativa central</span><b><?= e(radar_pts($cen)) ?></b><small>mediana das simulações</small></li>
+    <li><span>Limite superior</span><b><?= e(radar_pts($max)) ?></b><small>concorrência elevada</small></li>
+  </ul>
+  <?php if (($proj['sem_corte'] ?? 0) >= 50): ?><p class="rd-cf-leg"><b>Na maior parte dos cenários, todos os habilitados caberiam no limite de convocação:</b> não haveria corte competitivo além do perfil mínimo.</p><?php endif; ?>
+  <p class="rd-cf-leg">Faixa por cenários de concorrência (<?= radar_num($proj['simulacoes'] ?? 10000) ?> simulações). Não é um intervalo de confiança nem garantia de classificação.</p>
 </figure>
 <?php
     return (string)ob_get_clean();
