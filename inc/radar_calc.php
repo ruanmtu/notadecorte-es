@@ -682,3 +682,106 @@ function radar_janela_texto(?array $proj): string
     if (!$proj) return '';
     return radar_ac($proj['min']) . ' a ' . radar_ac($proj['max']);
 }
+
+/* ------------------------------------------------------------------ cadastros suspeitos */
+
+const RADAR_DDDS = [11,12,13,14,15,16,17,18,19,21,22,24,27,28,31,32,33,34,35,37,38,41,42,43,44,45,46,47,48,49,51,53,54,55,
+    61,62,63,64,65,66,67,68,69,71,73,74,75,77,79,81,82,83,84,85,86,87,88,89,91,92,93,94,95,96,97,98,99];
+
+const RADAR_MOTIVOS_SUSPEITA = [
+    'nota80'   => 'Nota máxima (80/80)',
+    'ce50'     => '50/50 em Conhecimentos Específicos',
+    'p1max'    => '30/30 nos conhecimentos gerais',
+    'muitoalta'=> 'Nota muito alta (75 ou mais)',
+    'fora'     => 'Muito acima dos demais da disciplina',
+    'nome'     => 'Nome com cara de falso',
+    'telefone' => 'Telefone com cara de falso',
+    'ip'       => 'Muitos cadastros da mesma internet',
+];
+
+/** Telefone suspeito: DDD que não existe, todos os dígitos iguais, sequência ou poucos dígitos diferentes. */
+function radar_telefone_suspeito(string $n): bool
+{
+    if (!radar_whatsapp_valido($n)) return true;
+    if (!in_array((int)substr($n, 0, 2), RADAR_DDDS, true)) return true;
+    $resto = substr($n, 2);
+    if (strlen($resto) === 9 && $resto[0] !== '9') return true;
+    $num = substr($resto, -8);
+    if (count(array_unique(str_split($num))) <= 2) return true;               // 99999999, 98989898
+    foreach (['01234567', '12345678', '23456789', '87654321', '98765432'] as $seq) {
+        if (str_contains($resto, substr($seq, 0, 6))) return true;            // 123456…
+    }
+    return (bool)preg_match('/(\d)\1{5,}/', $resto);                          // 6+ dígitos repetidos
+}
+
+/** Nome suspeito: uma palavra só, números, letras repetidas, palavras de teste ou teclado. */
+function radar_nome_suspeito(string $nome): bool
+{
+    $n = mb_strtolower(trim($nome));
+    $sem = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $n) ?: $n;
+    if (preg_match('/\d/', $n)) return true;
+    $palavras = preg_split('/\s+/u', $n, -1, PREG_SPLIT_NO_EMPTY);
+    if (count($palavras) < 2) return true;
+    if (preg_match('/(.)\1{2,}/u', str_replace(' ', '', $n))) return true;   // aaa, kkk
+    if (preg_match('/\b(teste|test|fake|falso|asdf|qwer|xxx+|aaa+|nada|ninguem|anonimo|lol|kkk+|hahaha|admin|usuario|fulano|ciclano|beltrano|sei la)\b/', $sem)) return true;
+    foreach ($palavras as $p) {
+        if (mb_strlen($p) >= 4 && !preg_match('/[aeiouy]/', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $p) ?: $p)) return true; // sem vogais
+    }
+    return false;
+}
+
+/**
+ * Lista os cadastros suspeitos com os motivos.
+ * Notas: 80/80 sempre entra. Os outros motivos somam pontos; entra quem tem nota impossível de crer
+ * ou junta mais de um sinal (ex.: nome falso + nota alta).
+ */
+function radar_suspeitos(PDO $db): array
+{
+    $todos = $db->query('SELECT * FROM radar_participantes ORDER BY total DESC, criado_em DESC')->fetchAll(PDO::FETCH_ASSOC);
+    $porDisc = [];
+    $porIp = [];
+    foreach ($todos as $t) {
+        $porDisc[$t['disciplina']][] = (int)$t['total'];
+        if ($t['ip']) $porIp[$t['ip']] = ($porIp[$t['ip']] ?? 0) + 1;
+    }
+    $est = [];
+    foreach ($porDisc as $d => $v) $est[$d] = [array_sum($v) / count($v), radar_desvio($v), count($v)];
+    $lista = [];
+    foreach ($todos as $t) {
+        $m = [];
+        $tot = (int)$t['total'];
+        if ($tot >= 80) $m[] = 'nota80';
+        if ((int)$t['ce'] >= 50 && $tot < 80) $m[] = 'ce50';
+        if ((int)$t['p1'] >= 30 && $tot < 80) $m[] = 'p1max';
+        if ($tot >= 75 && $tot < 80) $m[] = 'muitoalta';
+        [$media, $sd, $qtd] = $est[$t['disciplina']];
+        if ($qtd >= 20 && $sd > 0 && $tot > $media + 3 * $sd && $tot < 75) $m[] = 'fora';
+        if (radar_nome_suspeito($t['nome'])) $m[] = 'nome';
+        if (radar_telefone_suspeito($t['whatsapp'])) $m[] = 'telefone';
+        if ($t['ip'] && $porIp[$t['ip']] > 3) $m[] = 'ip';
+        $forte = array_intersect($m, ['nota80', 'ce50', 'p1max']);
+        if ($forte || count($m) >= 2 || in_array('telefone', $m, true) || (in_array('muitoalta', $m, true))) {
+            $t['motivos'] = $m;
+            $t['gravidade'] = in_array('nota80', $m, true) ? 3 : ($forte || count($m) >= 3 ? 2 : 1);
+            $lista[] = $t;
+        }
+    }
+    usort($lista, fn($a, $b) => [$b['gravidade'], (int)$b['total']] <=> [$a['gravidade'], (int)$a['total']]);
+    return $lista;
+}
+
+/** Apaga cadastros do Radar (e o histórico deles). Guarda uma cópia no registro do painel. */
+function radar_limpar(PDO $db, array $ids, ?int $usuarioId = null): int
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+    if (!$ids) return 0;
+    $q = implode(',', array_fill(0, count($ids), '?'));
+    $st = $db->prepare("SELECT nome, whatsapp, disciplina, lp, eb, ap, ie, ce, total FROM radar_participantes WHERE id IN ($q)");
+    $st->execute($ids);
+    $copia = $st->fetchAll(PDO::FETCH_ASSOC);
+    $db->prepare("DELETE FROM radar_historico WHERE participante_id IN ($q)")->execute($ids);
+    $db->prepare("DELETE FROM radar_participantes WHERE id IN ($q)")->execute($ids);
+    $db->prepare('INSERT INTO radar_log (usuario_id, acao, detalhe, criado_em) VALUES (?, ?, ?, ?)')
+       ->execute([$usuarioId, 'limpou cadastros suspeitos', count($copia) . ' cadastro(s): ' . json_encode($copia, JSON_UNESCAPED_UNICODE), radar_agora()]);
+    return count($copia);
+}
